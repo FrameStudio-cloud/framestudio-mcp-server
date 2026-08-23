@@ -28,9 +28,6 @@
     "model-context-protocol"
   ],
   "license": "MIT",
-  "publishConfig": {
-    "registry": "https://npm.pkg.github.com"
-  },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.6.1",
     "@supabase/supabase-js": "^2.106.1",
