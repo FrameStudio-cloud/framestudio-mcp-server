@@ -9,11 +9,26 @@ import { registerBlogTools } from "./tools/blogs.js";
 import { registerLinkTools } from "./tools/links.js";
 import { registerFinanceTools } from "./tools/finances.js";
 import { registerKeelTools } from "./tools/keel.js";
+import { registerPortfolioTools } from "./tools/portfolio.js";
 import { registerNotificationTools } from "./tools/notifications.js";
+import { registerAnnouncementTools } from "./tools/announcements.js";
+import { registerKeelDocTools } from "./tools/keel_docs.js";
+import { registerAnalyticsTools } from "./tools/analytics.js";
+import { registerSearchTools } from "./tools/search.js";
+import { registerTimerTools } from "./tools/timers.js";
+import { registerCraftbookTools } from "./tools/craftbook.js";
+import { registerDiagramTools } from "./tools/diagrams.js";
+import { registerKeelOpsTools } from "./tools/keel_ops.js";
+import { registerAgentTools } from "./tools/agents.js";
+import { registerKeelContentTools } from "./tools/keel_content.js";
+import { registerKeelInsightTools } from "./tools/keel_insights.js";
+import { registerJobTools } from "./tools/jobs.js";
+import { registerTeamTools } from "./tools/team.js";
+import { registerStudioTools } from "./tools/studio.js";
 
 const server = new McpServer({
   name: "framestudio-mcp-server",
-  version: "1.0.0",
+  version: "1.3.0",
 });
 
 // Register all tool domains
@@ -23,7 +38,22 @@ registerBlogTools(server);
 registerLinkTools(server);
 registerFinanceTools(server);
 registerKeelTools(server);
+registerPortfolioTools(server);
 registerNotificationTools(server);
+registerAnnouncementTools(server);
+registerKeelDocTools(server);
+registerAnalyticsTools(server);
+registerSearchTools(server);
+registerTimerTools(server);
+registerCraftbookTools(server);
+registerDiagramTools(server);
+registerKeelOpsTools(server);
+registerAgentTools(server);
+registerKeelContentTools(server);
+registerKeelInsightTools(server);
+registerJobTools(server);
+registerTeamTools(server);
+registerStudioTools(server);
 
 // Start via stdio
 async function main() {

@@ -44,7 +44,15 @@ export function registerFocusTools(server: McpServer) {
     async (params) => {
       try {
         const db = getMainClient();
-        const row = toSnakeCase({ ...params, userId: AUTH_USER_ID, completed: params.status === "done" });
+        const isDone = params.status === "done";
+        const row = toSnakeCase({
+          ...params,
+          userId: AUTH_USER_ID,
+          completed: isDone,
+          // Mirror the dashboard's normalizeTaskData: completed_at tracks WHEN a
+          // task was finished (weekly completion chart reads it).
+          completedAt: isDone ? new Date().toISOString() : null,
+        });
         const { data, error } = await db.from("focus_items").insert(row).select().single();
         if (error) throw error;
         return { content: [{ type: "text", text: `Focus item created:\n${JSON.stringify(toCamelCase(data), null, 2)}` }] };
@@ -65,7 +73,11 @@ export function registerFocusTools(server: McpServer) {
         const db = getMainClient();
         const { id, ...rest } = params;
         const update: Record<string, unknown> = toSnakeCase(rest);
-        if (rest.status !== undefined) update.completed = rest.status === "done";
+        if (rest.status !== undefined) {
+          const isDone = rest.status === "done";
+          update.completed = isDone;
+          update.completed_at = isDone ? new Date().toISOString() : null;
+        }
         const { data, error } = await db.from("focus_items").update(update).eq("id", id).select().single();
         if (error) throw error;
         return { content: [{ type: "text", text: `Focus item updated:\n${JSON.stringify(toCamelCase(data), null, 2)}` }] };
@@ -102,9 +114,14 @@ export function registerFocusTools(server: McpServer) {
     async (params) => {
       try {
         const db = getMainClient();
+        const isDone = params.status === "done";
         const { data, error } = await db
           .from("focus_items")
-          .update({ status: params.status, completed: params.status === "done" })
+          .update({
+            status: params.status,
+            completed: isDone,
+            completed_at: isDone ? new Date().toISOString() : null,
+          })
           .eq("id", params.id)
           .select()
           .single();

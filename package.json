@@ -1,7 +1,7 @@
 {
   "name": "framestudio-mcp-server",
-  "version": "1.0.0",
-  "description": "MCP server for FrameStudio Dashboard — manage clients, focus board, blogs, links, finances, and Keel shops",
+  "version": "1.3.0",
+  "description": "MCP server for FrameStudio Dashboard — manage clients, focus board, blogs, links, finances, Keel shops, announcements, Keel docs, content videos, timers, craftbook, diagrams, agents, analytics, insights, and search",
   "type": "module",
   "main": "dist/index.js",
   "bin": {

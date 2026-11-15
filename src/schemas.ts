@@ -23,7 +23,7 @@ export const ListClientsSchema = z
   .object({
     search: z.string().optional().describe("Filter by name or business (partial match)"),
     stage: z
-      .enum(["discovery", "development", "delivered"])
+      .enum(["discovery", "design", "development", "review", "delivered"])
       .optional()
       .describe("Filter by pipeline stage"),
     limit: LimitSchema,
@@ -50,7 +50,7 @@ export const CreateClientSchema = z
     invoiceStatus: z.enum(["pending", "partial", "paid"]).default("pending"),
     projectValue: z.number().min(0).default(0),
     whatWasBuilt: z.string().optional(),
-    stage: z.enum(["discovery", "development", "delivered"]).default("discovery"),
+    stage: z.enum(["discovery", "design", "development", "review", "delivered"]).default("discovery"),
     notes: z.string().optional(),
   })
   .strict();
@@ -71,7 +71,7 @@ export const UpdateClientSchema = z
     invoiceStatus: z.enum(["pending", "partial", "paid"]).optional(),
     projectValue: z.number().min(0).optional(),
     whatWasBuilt: z.string().optional(),
-    stage: z.enum(["discovery", "development", "delivered"]).optional(),
+    stage: z.enum(["discovery", "design", "development", "review", "delivered"]).optional(),
     notes: z.string().optional(),
   })
   .strict();
@@ -124,7 +124,7 @@ export const ChangeFocusStatusSchema = z
 
 export const ListBlogsSchema = z
   .object({
-    site: z.enum(["framestudio", "keel"]).optional().describe("Filter by site"),
+    site: z.enum(["all", "framestudio", "keel"]).optional().describe("Filter by site"),
     published: z.boolean().optional().describe("Filter by published status"),
     search: z.string().optional().describe("Search title/excerpt"),
     limit: LimitSchema,
@@ -136,14 +136,14 @@ export const GetBlogSchema = z.object({ id: IdSchema }).strict();
 
 export const CreateBlogSchema = z
   .object({
-    slug: z.string().min(1).max(200),
+    slug: z.string().min(1).max(200).optional().describe("Auto-generated from title if omitted"),
     title: z.string().min(1).max(300),
     excerpt: z.string().optional(),
-    author: z.string().default("Lewis"),
-    site: z.enum(["framestudio", "keel"]).default("framestudio"),
+    author: z.string().default("FrameStudio"),
+    site: z.enum(["all", "framestudio", "keel"]).default("all"),
     tags: z.array(z.string()).default([]),
     published: z.boolean().default(false),
-    coverPalette: z.string().optional(),
+    coverPalette: z.number().int().min(0).max(5).default(0).describe("Cover palette index 0-5"),
     content: z.any().optional().describe("JSON content blocks"),
   })
   .strict();
@@ -155,10 +155,10 @@ export const UpdateBlogSchema = z
     title: z.string().min(1).optional(),
     excerpt: z.string().optional(),
     author: z.string().optional(),
-    site: z.enum(["framestudio", "keel"]).optional(),
+    site: z.enum(["all", "framestudio", "keel"]).optional(),
     tags: z.array(z.string()).optional(),
     published: z.boolean().optional(),
-    coverPalette: z.string().optional(),
+    coverPalette: z.number().int().min(0).max(5).optional(),
     content: z.any().optional(),
   })
   .strict();
@@ -215,8 +215,27 @@ export const DeleteLinkSchema = z.object({ id: IdSchema }).strict();
 
 export const ListIncomeSchema = z
   .object({
+    clientName: z.string().optional().describe("Filter by client name (partial match)"),
+    serviceType: z
+      .enum(["Website", "Bot", "Dashboard", "SaaS", "Maintenance"])
+      .optional()
+      .describe("Filter by service type"),
+    dateFrom: z.string().optional().describe("ISO date, inclusive lower bound on date"),
+    dateTo: z.string().optional().describe("ISO date, inclusive upper bound on date"),
     limit: LimitSchema,
     offset: OffsetSchema,
+  })
+  .strict();
+
+export const UpdateIncomeSchema = z
+  .object({
+    id: IdSchema,
+    clientName: z.string().min(1).optional(),
+    amount: z.number().min(0).optional(),
+    description: z.string().min(1).optional(),
+    date: z.string().optional().describe("ISO date, e.g. 2026-08-01"),
+    paymentMethod: z.enum(["M-Pesa", "Bank", "Cash", "Card"]).optional(),
+    serviceType: z.enum(["Website", "Bot", "Dashboard", "SaaS", "Maintenance"]).optional(),
   })
   .strict();
 
@@ -226,15 +245,33 @@ export const CreateIncomeSchema = z
     amount: z.number().min(0),
     description: z.string().min(1),
     date: z.string().describe("ISO date, e.g. 2026-08-01"),
-    paymentMethod: z.enum(["M-Pesa", "Bank", "Cash"]).default("M-Pesa"),
+    paymentMethod: z.enum(["M-Pesa", "Bank", "Cash", "Card"]).default("M-Pesa"),
+    serviceType: z
+      .enum(["Website", "Bot", "Dashboard", "SaaS", "Maintenance"])
+      .default("Website")
+      .describe("Service type for revenue-by-service analytics"),
   })
   .strict();
 
 export const ListExpensesSchema = z
   .object({
     category: z.string().optional(),
+    dateFrom: z.string().optional().describe("ISO date, inclusive lower bound on date"),
+    dateTo: z.string().optional().describe("ISO date, inclusive upper bound on date"),
+    search: z.string().optional().describe("Search description (partial match)"),
     limit: LimitSchema,
     offset: OffsetSchema,
+  })
+  .strict();
+
+export const UpdateExpenseSchema = z
+  .object({
+    id: IdSchema,
+    description: z.string().min(1).optional(),
+    amount: z.number().min(0).optional(),
+    category: z.string().optional(),
+    date: z.string().optional().describe("ISO date"),
+    paymentMethod: z.enum(["M-Pesa", "Bank", "Cash", "Card"]).optional(),
   })
   .strict();
 
@@ -242,25 +279,29 @@ export const CreateExpenseSchema = z
   .object({
     description: z.string().min(1),
     amount: z.number().min(0),
-    category: z.string().default("General"),
+    category: z.string().default("Hosting"),
     date: z.string().describe("ISO date"),
-    paymentMethod: z.enum(["M-Pesa", "Bank", "Cash"]).default("Bank"),
+    paymentMethod: z.enum(["M-Pesa", "Bank", "Cash", "Card"]).default("Bank"),
   })
   .strict();
 
 export const ListInvoicesSchema = z
   .object({
-    status: z.enum(["draft", "sent", "partial", "paid"]).optional(),
+    status: z.enum(["draft", "sent", "partial", "paid", "overdue", "cancelled"]).optional(),
+    clientName: z.string().optional().describe("Filter by client name (partial match)"),
+    overdueOnly: z.boolean().optional().describe("Only invoices past due date and unpaid"),
     limit: LimitSchema,
     offset: OffsetSchema,
   })
   .strict();
 
+export const GetInvoiceSchema = z.object({ id: IdSchema }).strict();
+
 export const CreateInvoiceSchema = z
   .object({
     clientName: z.string().min(1),
     amount: z.number().min(0),
-    status: z.enum(["draft", "sent", "partial", "paid"]).default("draft"),
+    status: z.enum(["draft", "sent", "partial", "paid", "overdue", "cancelled"]).default("draft"),
     issued: z.string().optional().describe("ISO date"),
     due: z.string().optional().describe("ISO date"),
     description: z.string().optional(),
@@ -270,7 +311,7 @@ export const CreateInvoiceSchema = z
 export const UpdateInvoiceSchema = z
   .object({
     id: IdSchema,
-    status: z.enum(["draft", "sent", "partial", "paid"]).optional(),
+    status: z.enum(["draft", "sent", "partial", "paid", "overdue", "cancelled"]).optional(),
     amount: z.number().min(0).optional(),
     paidAt: z.string().optional().describe("ISO date"),
   })
@@ -289,6 +330,13 @@ export const RenewShopSchema = z
   .object({
     shopId: IdSchema,
     days: z.number().int().min(1).max(365).default(30).describe("Days to extend"),
+    recordPayment: z.boolean().default(false).describe(
+      "Also record a subscription payment (dashboard parity: the UI auto-records on every renew)"
+    ),
+    amount: z.number().min(0).optional().describe(
+      "Payment amount in KES; defaults to prorated monthly plan price (starter 1000 / beta 500 / pro 2000 / free 0)"
+    ),
+    method: z.string().default("M-Pesa").describe("Payment method for the recorded payment"),
   })
   .strict();
 
@@ -300,6 +348,138 @@ export const SetShopPlanSchema = z
     plan: z.enum(["free", "starter", "beta", "pro"]),
   })
   .strict();
+
+// ── Portfolio ───────────────────────────────────────────────────────────────
+
+export const ListPortfolioSchema = z
+  .object({
+    category: z
+      .enum(["Websites", "Bots", "Dashboards"])
+      .optional()
+      .describe("Filter by category"),
+    site: z
+      .enum(["all", "framestudio", "keel"])
+      .optional()
+      .describe("Filter by site"),
+    published: z.boolean().optional().describe("Filter by published status"),
+    search: z.string().optional().describe("Search title/excerpt/tags"),
+    limit: LimitSchema,
+    offset: OffsetSchema,
+  })
+  .strict();
+
+export const GetPortfolioSchema = z.object({ id: IdSchema }).strict();
+
+export const GetPortfolioBySlugSchema = z
+  .object({ slug: z.string().min(1) })
+  .strict();
+
+export const CreatePortfolioSchema = z
+  .object({
+    title: z.string().min(1).max(300),
+    slug: z.string().min(1).max(200).optional().describe("Auto-generated from title if omitted"),
+    category: z.enum(["Websites", "Bots", "Dashboards"]).default("Websites"),
+    excerpt: z.string().optional().describe("Short summary for cards"),
+    date: z.string().optional().describe("ISO date, e.g. 2026-08-01"),
+    tags: z.array(z.string()).default([]),
+    liveUrl: z.string().url().optional(),
+    site: z.enum(["all", "framestudio", "keel"]).default("all"),
+    published: z.boolean().default(false),
+    coverPalette: z.number().int().min(0).max(5).default(0).describe("Gradient palette index 0-5"),
+    sortOrder: z.number().int().min(0).default(0),
+    screenshots: z
+      .array(
+        z.object({
+          title: z.string().optional(),
+          caption: z.string().optional(),
+          url: z.string().url(),
+        })
+      )
+      .default([]),
+    palette: z
+      .array(
+        z.object({
+          name: z.string(),
+          hex: z.string(),
+          role: z.string().optional(),
+        })
+      )
+      .default([]),
+    fonts: z
+      .array(
+        z.object({
+          name: z.string(),
+          role: z.string().optional(),
+          specimen: z.string().optional(),
+        })
+      )
+      .default([]),
+    stack: z.array(z.string()).default([]).describe("Tech stack, e.g. [\"React\",\"Supabase\"]"),
+    story: z
+      .array(
+        z.object({
+          type: z.enum(["paragraph", "heading"]),
+          text: z.string(),
+        })
+      )
+      .default([]),
+  })
+  .strict();
+
+export const UpdatePortfolioSchema = z
+  .object({
+    id: IdSchema,
+    title: z.string().min(1).optional(),
+    slug: z.string().min(1).optional(),
+    category: z.enum(["Websites", "Bots", "Dashboards"]).optional(),
+    excerpt: z.string().optional(),
+    date: z.string().optional(),
+    tags: z.array(z.string()).optional(),
+    liveUrl: z.string().url().optional().nullable(),
+    site: z.enum(["all", "framestudio", "keel"]).optional(),
+    published: z.boolean().optional(),
+    coverPalette: z.number().int().min(0).max(5).optional(),
+    sortOrder: z.number().int().min(0).optional(),
+    screenshots: z
+      .array(
+        z.object({
+          title: z.string().optional(),
+          caption: z.string().optional(),
+          url: z.string().url(),
+        })
+      )
+      .optional(),
+    palette: z
+      .array(
+        z.object({
+          name: z.string(),
+          hex: z.string(),
+          role: z.string().optional(),
+        })
+      )
+      .optional(),
+    fonts: z
+      .array(
+        z.object({
+          name: z.string(),
+          role: z.string().optional(),
+          specimen: z.string().optional(),
+        })
+      )
+      .optional(),
+    stack: z.array(z.string()).optional(),
+    story: z
+      .array(
+        z.object({
+          type: z.enum(["paragraph", "heading"]),
+          text: z.string(),
+        })
+      )
+      .optional(),
+  })
+  .strict();
+
+export const DeletePortfolioSchema = z.object({ id: IdSchema }).strict();
 
 // ── Notifications ────────────────────────────────────────────────────────────
 
@@ -313,3 +493,535 @@ export const ListNotificationsSchema = z
 export const MarkNotificationReadSchema = z
   .object({ id: IdSchema })
   .strict();
+
+// ── Announcements (Keel project) ─────────────────────────────────────────────
+
+export const AnnouncementVariantSchema = z.enum(["info", "warning", "alert", "sale", "maintenance"]);
+
+export const ListAnnouncementsSchema = z
+  .object({
+    variant: AnnouncementVariantSchema.optional().describe("Filter by variant"),
+    activeOnly: z.boolean().optional().describe("Only announcements currently live (started, not expired)"),
+    limit: LimitSchema,
+  })
+  .strict();
+
+export const CreateAnnouncementSchema = z
+  .object({
+    title: z.string().min(1).max(300),
+    message: z.string().optional(),
+    linkUrl: z.string().url().optional().nullable(),
+    bgImageUrl: z.string().url().optional().nullable(),
+    variant: AnnouncementVariantSchema.default("info"),
+    priority: z.number().int().min(0).default(0),
+    startsAt: z.string().optional().describe("ISO datetime; defaults to now"),
+    expiresAt: z.string().optional().nullable().describe("ISO datetime or null for no expiry"),
+    linkText: z.string().default("Learn More"),
+  })
+  .strict();
+
+export const UpdateAnnouncementSchema = z
+  .object({
+    id: IdSchema,
+    title: z.string().min(1).max(300).optional(),
+    message: z.string().optional().nullable(),
+    linkUrl: z.string().url().optional().nullable(),
+    bgImageUrl: z.string().url().optional().nullable(),
+    variant: AnnouncementVariantSchema.optional(),
+    priority: z.number().int().min(0).optional(),
+    startsAt: z.string().optional(),
+    expiresAt: z.string().optional().nullable(),
+    linkText: z.string().optional(),
+  })
+  .strict();
+
+// ── Keel Docs (Keel project help-center guides) ──────────────────────────────
+
+export const KeelDocModeSchema = z.enum(["both", "product", "service"]);
+
+export const ListKeelDocsSchema = z
+  .object({
+    category: z.string().optional().describe("Filter by category, e.g. Getting started"),
+    mode: KeelDocModeSchema.optional().describe("Filter by audience mode"),
+    published: z.boolean().optional().describe("Filter by published status"),
+    search: z.string().optional().describe("Search title/summary/category"),
+    limit: LimitSchema,
+  })
+  .strict();
+
+export const GetKeelDocSchema = z
+  .object({
+    id: z.string().min(1).optional().describe("Record UUID (provide id or slug)"),
+    slug: z.string().min(1).optional().describe("URL slug (provide id or slug)"),
+  })
+  .strict();
+
+export const KeelDocContentSchema = z
+  .array(
+    z.object({
+      heading: z.string().optional(),
+      paragraphs: z.array(z.string()).optional(),
+      steps: z.array(z.string()).optional(),
+    })
+  )
+  .default([])
+  .describe("Sections: { heading?, paragraphs[]?, steps[]? }");
+
+export const CreateKeelDocSchema = z
+  .object({
+    title: z.string().min(1).max(300),
+    slug: z.string().min(1).max(200).optional().describe("Auto-generated from title if omitted"),
+    category: z.string().default("Getting started"),
+    summary: z.string().default(""),
+    mode: KeelDocModeSchema.default("both"),
+    published: z.boolean().default(false),
+    content: KeelDocContentSchema,
+    related: z.array(z.string()).default([]).describe("Related doc slugs"),
+  })
+  .strict();
+
+export const UpdateKeelDocSchema = z
+  .object({
+    id: IdSchema,
+    title: z.string().min(1).max(300).optional(),
+    slug: z.string().min(1).max(200).optional(),
+    category: z.string().optional(),
+    summary: z.string().optional(),
+    mode: KeelDocModeSchema.optional(),
+    published: z.boolean().optional(),
+    content: z
+      .array(
+        z.object({
+          heading: z.string().optional(),
+          paragraphs: z.array(z.string()).optional(),
+          steps: z.array(z.string()).optional(),
+        })
+      )
+      .optional(),
+    related: z.array(z.string()).optional(),
+  })
+  .strict();
+
+// ── Timers ───────────────────────────────────────────────────────────────────
+
+export const TimerTypeSchema = z.enum(["elapsed", "stopwatch"]);
+
+export const ListTimersSchema = z
+  .object({
+    running: z.boolean().optional().describe("Filter by running state"),
+    limit: LimitSchema,
+    offset: OffsetSchema,
+  })
+  .strict();
+
+export const CreateTimerSchema = z
+  .object({
+    title: z.string().min(1).max(200),
+    description: z.string().default(""),
+    type: TimerTypeSchema.default("elapsed").describe(
+      "elapsed = days-since-milestone (runs from creation), stopwatch = pausable"
+    ),
+  })
+  .strict();
+
+export const UpdateTimerSchema = z
+  .object({
+    id: IdSchema,
+    title: z.string().min(1).max(200).optional(),
+    description: z.string().optional(),
+    type: TimerTypeSchema.optional(),
+  })
+  .strict();
+
+export const ToggleTimerSchema = z.object({ id: IdSchema }).strict();
+export const ResetTimerSchema = z.object({ id: IdSchema }).strict();
+
+// ── Craftbook (personal business notebook) ───────────────────────────────────
+
+export const ListCraftEntriesSchema = z
+  .object({
+    search: z.string().optional().describe("Search title (partial match)"),
+    tag: z.string().optional().describe("Filter by tag"),
+    pinned: z.boolean().optional().describe("Filter by pinned state"),
+    limit: LimitSchema,
+    offset: OffsetSchema,
+  })
+  .strict();
+
+export const GetCraftEntrySchema = z.object({ id: IdSchema }).strict();
+
+export const CreateCraftEntrySchema = z
+  .object({
+    content: z.string().min(1).describe("Markdown entry text"),
+    title: z.string().optional().nullable().describe("Auto-derived from content if omitted"),
+    tags: z.array(z.string()).default([]),
+    category: z.string().default("business-journal"),
+    pinned: z.boolean().default(false),
+  })
+  .strict();
+
+export const UpdateCraftEntrySchema = z
+  .object({
+    id: IdSchema,
+    content: z.string().min(1).optional(),
+    title: z.string().optional().nullable(),
+    tags: z.array(z.string()).optional(),
+    category: z.string().optional(),
+    pinned: z.boolean().optional(),
+  })
+  .strict();
+
+// ── Schema diagrams ──────────────────────────────────────────────────────────
+
+export const ListDiagramsSchema = z
+  .object({
+    diagramType: z.string().optional().describe("Filter by diagram_type, e.g. database/flow"),
+    limit: LimitSchema,
+    offset: OffsetSchema,
+  })
+  .strict();
+
+export const GetDiagramSchema = z
+  .object({ diagramId: z.string().min(1).describe("Natural key, e.g. framestudio-db") })
+  .strict();
+
+export const UpsertDiagramSchema = z
+  .object({
+    diagramId: z.string().min(1).describe("Natural key — creates or overwrites"),
+    name: z.string().min(1).max(200),
+    description: z.string().default(""),
+    diagramType: z.string().default("flow"),
+    tables: z.array(z.any()).default([]),
+    relationships: z.array(z.any()).default([]),
+    zoom: z.number().default(0.75),
+    projectRef: z.string().optional().nullable(),
+  })
+  .strict();
+
+// ── Keel activity / payments / feature visibility ────────────────────────────
+
+export const ListKeelActivitySchema = z
+  .object({
+    action: z.string().optional().describe("Filter by action, e.g. renewal/payment/new_shop"),
+    shop: z.string().optional().describe("Filter by shop name (partial match)"),
+    limit: LimitSchema,
+  })
+  .strict();
+
+export const ListSubscriptionPaymentsSchema = z
+  .object({
+    shopName: z.string().optional().describe("Filter by shop name (partial match)"),
+    plan: z.enum(["free", "starter", "beta", "pro"]).optional(),
+    limit: LimitSchema,
+  })
+  .strict();
+
+export const RecordSubscriptionPaymentSchema = z
+  .object({
+    shopId: z.string().min(1),
+    shopName: z.string().min(1),
+    amount: z.number().min(0),
+    plan: z.enum(["free", "starter", "beta", "pro"]).default("starter"),
+    months: z.number().int().min(1).default(1),
+    method: z.string().default("M-Pesa"),
+    paidAt: z.string().optional().describe("ISO datetime; defaults to now"),
+    notes: z.string().default(""),
+  })
+  .strict();
+
+export const UnlockShopSchema = z.object({ shopId: IdSchema }).strict();
+
+export const ListFeatureVisibilitySchema = z.object({}).strict();
+
+export const UpdateFeatureVisibilitySchema = z
+  .object({
+    key: z.string().min(1).describe("Feature key, e.g. invoicing"),
+    onPricing: z.boolean().optional().describe("Show on Keel pricing page"),
+    onNav: z.boolean().optional().describe("Show in Keel sidebar nav"),
+    locked: z.boolean().optional().describe("Grey out with a reason instead of hiding"),
+    lockedReason: z.string().optional().nullable(),
+  })
+  .strict();
+
+// ── Agents / leads / conversations ───────────────────────────────────────────
+
+export const ListAgentsSchema = z.object({}).strict();
+
+export const ListLeadsSchema = z
+  .object({
+    status: z.string().optional().describe("Filter by status, e.g. qualifying/qualified/closed-won"),
+    limit: LimitSchema,
+    offset: OffsetSchema,
+  })
+  .strict();
+
+export const ListConversationsSchema = z
+  .object({
+    leadId: z.string().optional().describe("Filter by lead ID"),
+    limit: z.number().int().min(1).max(100).default(15).describe("Max messages to return"),
+  })
+  .strict();
+
+// ── Notifications extras ─────────────────────────────────────────────────────
+
+export const MarkAllNotificationsReadSchema = z.object({}).strict();
+
+export const CreateNotificationSchema = z
+  .object({
+    type: z.string().default("generic"),
+    message: z.string().min(1),
+    link: z.string().default("/"),
+  })
+  .strict();
+
+// ── Keel content items (help videos linked to docs) ──────────────────────────
+
+export const ListContentItemsSchema = z
+  .object({
+    docSlug: z.string().optional().describe("Filter by linked doc slug"),
+    published: z.boolean().optional().describe("Filter by published status"),
+    staleOnly: z.boolean().optional().describe("Only videos unreviewed for 90+ days (dashboard staleness rule)"),
+    limit: LimitSchema,
+  })
+  .strict();
+
+export const CreateContentItemSchema = z
+  .object({
+    docSlug: z.string().min(1).describe("Slug of the linked Keel doc"),
+    youtubeUrl: z.string().min(1).describe("Bare 11-char video ID or any pasted YouTube URL (watch/shorts/embed/youtu.be)"),
+    title: z.string().min(1).max(300),
+    description: z.string().default(""),
+    sortOrder: z.number().int().min(0).default(0),
+    published: z.boolean().default(false),
+  })
+  .strict();
+
+export const UpdateContentItemSchema = z
+  .object({
+    id: IdSchema,
+    docSlug: z.string().min(1).optional(),
+    youtubeUrl: z.string().min(1).optional().describe("Bare ID or pasted YouTube URL"),
+    title: z.string().min(1).max(300).optional(),
+    description: z.string().optional(),
+    sortOrder: z.number().int().min(0).optional(),
+    published: z.boolean().optional(),
+    markReviewed: z.boolean().optional().describe("Stamp last_reviewed_at to now (re-confirms a stale video)"),
+  })
+  .strict();
+
+// ── Keel insights (per-shop health, fees, usage, feedback) ───────────────────
+
+export const GetShopActivitySchema = z
+  .object({
+    shopId: z.string().min(1).optional().describe("Single shop ID; omit for all shops"),
+  })
+  .strict();
+
+export const ListChatConfigsSchema = z.object({}).strict();
+
+export const PlatformFeeSummarySchema = z
+  .object({
+    days: z.number().int().min(1).max(365).default(30).describe("Lookback window in days"),
+  })
+  .strict();
+
+export const PlatformUsageStatsSchema = z.object({}).strict();
+
+export const ListFeedbackSchema = z.object({}).strict();
+
+export const DismissalCountsSchema = z
+  .object({
+    announcementIds: z.array(z.string().min(1)).optional().describe("Defaults to all announcements"),
+  })
+  .strict();
+
+// ── Analytics & search ───────────────────────────────────────────────────────
+
+export const DashboardSummarySchema = z.object({}).strict();
+
+export const SearchAllSchema = z
+  .object({
+    query: z.string().min(1).describe("Search text across clients, tasks, links, invoices, blogs"),
+    limitPerDomain: z.number().int().min(1).max(20).default(5).describe("Max hits per domain"),
+  })
+  .strict();
+
+// ── Jobs ─────────────────────────────────────────────────────────────────────
+
+export const JobStatusSchema = z
+  .enum(["draft", "assigned", "accepted", "working", "delivered", "approved", "changes", "cancelled"])
+  .describe("Job lifecycle status");
+
+export const JobPrioritySchema = z.enum(["low", "medium", "high"]);
+
+export const CriteriaInputSchema = z.union([
+  z.string().min(1),
+  z
+    .object({
+      id: z.string().optional(),
+      text: z.string().min(1),
+      done: z.boolean().optional(),
+    })
+    .describe("A criterion, optionally already ticked"),
+]);
+
+export const ListJobsSchema = z.object({
+  status: z.array(JobStatusSchema).optional().describe("Filter to these statuses"),
+  assignee: z.string().optional().describe("Assignee email or name (partial name match)"),
+  unassigned: z.boolean().optional().describe("Only jobs with nobody assigned"),
+  priority: JobPrioritySchema.optional(),
+  clientId: z.string().optional().describe("Filter by client UUID"),
+  search: z.string().optional().describe("Partial title match"),
+  overdue: z.boolean().optional().describe("Only open jobs past their due date"),
+  includeDrafts: z.boolean().optional().describe("Drafts are owner-only and excluded by default"),
+  limit: LimitSchema,
+  offset: OffsetSchema,
+});
+
+export const GetJobSchema = z.object({
+  job: z.string().min(1).describe("Job UUID, or a reference like JB-0007"),
+});
+
+export const CreateJobSchema = z.object({
+  title: z.string().min(1).describe("The task in one line"),
+  summary: z.string().optional().describe("The paragraph they read first: what it is, and what is out of scope"),
+  details: z.string().optional().describe("Markdown: the what. What was asked for, the shape of the work"),
+  instructions: z.string().optional().describe("Markdown: the how. Files to touch, patterns to follow, what NOT to do"),
+  criteria: z.array(CriteriaInputSchema).optional().describe("Acceptance criteria the assignee ticks"),
+  priority: JobPrioritySchema.optional(),
+  dueDate: z.string().optional().describe("YYYY-MM-DD"),
+  estimateHours: z.number().min(0).optional(),
+  assignee: z.string().optional().describe("Email or name. Omit to leave it a draft"),
+  clientId: z.string().optional().describe("Client UUID, if this is client work"),
+  status: JobStatusSchema.optional().describe("Defaults to assigned when there is an assignee, else draft"),
+});
+
+export const UpdateJobSchema = z.object({
+  job: z.string().min(1).describe("Job UUID or JB-0007"),
+  title: z.string().min(1).optional(),
+  summary: z.string().optional(),
+  details: z.string().optional(),
+  instructions: z.string().optional(),
+  criteria: z.array(CriteriaInputSchema).optional().describe("Replaces the whole list"),
+  priority: JobPrioritySchema.optional(),
+  dueDate: z.string().nullable().optional().describe("YYYY-MM-DD, or null to clear"),
+  estimateHours: z.number().min(0).nullable().optional(),
+  clientId: z.string().nullable().optional(),
+});
+
+export const AssignJobSchema = z.object({
+  job: z.string().min(1).describe("Job UUID or JB-0007"),
+  assignee: z
+    .string()
+    .nullable()
+    .describe("Email or name, or null to unassign. Reassigning resets an open job to 'assigned'"),
+});
+
+export const ChangeJobStatusSchema = z.object({
+  job: z.string().min(1).describe("Job UUID or JB-0007"),
+  status: JobStatusSchema.describe("Target status; only legal moves are offered"),
+  note: z.string().optional().describe("Optional comment written to the thread in the same breath"),
+});
+
+export const AddJobCommentSchema = z.object({
+  job: z.string().min(1).describe("Job UUID or JB-0007"),
+  body: z.string().min(1),
+  kind: z.enum(["note", "question", "decision"]).default("note").describe("A decision changes the brief"),
+});
+
+export const UpdateJobCriteriaSchema = z.object({
+  job: z.string().min(1).describe("Job UUID or JB-0007"),
+  action: z.enum(["add", "tick", "untick", "remove", "replace"]),
+  text: z.string().optional().describe("Criterion text (for add, or to find one by text)"),
+  id: z.string().optional().describe("Criterion id, the safer way to find one"),
+  items: z.array(z.string().min(1)).optional().describe("Full list of texts, for action=replace"),
+});
+
+// ── Team access ──────────────────────────────────────────────────────────────
+
+export const ListTeamSchema = z.object({});
+
+export const ListRolesSchema = z.object({});
+
+export const GrantCapabilitiesSchema = z.object({
+  member: z.string().min(1).describe("Member email or name"),
+  grant: z.array(z.string().min(1)).optional().describe('Capabilities to add, e.g. ["jobs:assigned"]'),
+  revoke: z.array(z.string().min(1)).optional().describe("Capabilities to remove for this person only"),
+});
+
+export const SetMemberRoleSchema = z.object({
+  member: z.string().min(1).describe("Member email or name"),
+  role: z.string().min(1).describe("Role name, e.g. Developer, Manager, Writer"),
+});
+
+export const SetMemberStatusSchema = z.object({
+  member: z.string().min(1).describe("Member email or name"),
+  status: z.enum(["active", "suspended", "invited"]).describe("suspended denies every read and write immediately"),
+});
+
+export const CheckJobAccessSchema = z.object({
+  member: z.string().min(1).describe("Member email or name"),
+  job: z.string().min(1).describe("Job UUID or JB-0007"),
+});
+
+// ── Studio (the studio's own record) ─────────────────────────────────────────
+
+export const ListStudioDocsSchema = z.object({
+  search: z.string().optional().describe("Partial match on title, summary or body"),
+  limit: LimitSchema,
+  offset: OffsetSchema,
+});
+
+export const GetStudioDocSchema = z.object({
+  doc: z.string().min(1).describe("Document slug or UUID"),
+});
+
+export const CreateStudioDocSchema = z.object({
+  title: z.string().min(1).describe("Document title, e.g. Terms of service"),
+  summary: z.string().optional().describe("One line describing what this document is for"),
+  body: z.string().optional().describe("Markdown body. This is the document itself"),
+  slug: z.string().optional().describe("URL-friendly key; generated from the title when omitted"),
+  sortOrder: z.number().int().optional().describe("Position in the list; lower comes first"),
+});
+
+export const UpdateStudioDocSchema = z.object({
+  doc: z.string().min(1).describe("Document slug or UUID"),
+  title: z.string().min(1).optional(),
+  summary: z.string().optional(),
+  body: z.string().optional(),
+  slug: z.string().optional(),
+  sortOrder: z.number().int().optional(),
+});
+
+export const DeleteStudioDocSchema = z.object({
+  doc: z.string().min(1).describe("Document slug or UUID"),
+});
+
+export const ListStudioAssetsSchema = z.object({
+  kind: z.string().optional().describe("Filter by kind, e.g. logo, wordmark, mark"),
+});
+
+export const CreateStudioAssetSchema = z.object({
+  name: z.string().min(1).describe("Asset name, e.g. FrameStudio logo"),
+  kind: z.string().optional().describe("logo | wordmark | mark | other (default logo)"),
+  variant: z.string().optional().describe("e.g. light, dark, mono"),
+  format: z.string().optional().describe("png | svg | pdf (default png)"),
+  storagePath: z
+    .string()
+    .optional()
+    .describe("Path in the public studio-brand bucket. Store a path, never a signed URL"),
+  externalUrl: z.string().optional().describe("Where the asset already lives, if not in the bucket"),
+  description: z.string().optional(),
+  sortOrder: z.number().int().optional(),
+});
+
+export const ListStudioLinksSchema = z.object({});
+
+export const CreateStudioLinkSchema = z.object({
+  label: z.string().min(1).describe("What the link is"),
+  url: z.string().min(1).describe("Full URL"),
+  description: z.string().optional(),
+  kind: z.string().optional().describe("internal | client | social | external (default internal)"),
+  icon: z.string().optional().describe("Icon key used by the page (default site)"),
+  sortOrder: z.number().int().optional(),
+});

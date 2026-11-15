@@ -9,6 +9,16 @@ import {
 } from "../schemas.js";
 import { toCamelCase, toSnakeCase, handleError, AUTH_USER_ID } from "../utils.js";
 
+function slugify(text: string): string {
+  return text
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, "")
+    .replace(/[\s_]+/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
 export function registerBlogTools(server: McpServer) {
   server.registerTool(
     "framestudio_list_blogs",
@@ -62,7 +72,8 @@ export function registerBlogTools(server: McpServer) {
     async (params) => {
       try {
         const db = getMainClient();
-        const row = toSnakeCase(params);
+        const slug = params.slug || slugify(params.title);
+        const row = toSnakeCase({ ...params, slug });
         const { data, error } = await db.from("blogs").insert(row).select().single();
         if (error) throw error;
         return { content: [{ type: "text", text: `Blog created:\n${JSON.stringify(toCamelCase(data), null, 2)}` }] };

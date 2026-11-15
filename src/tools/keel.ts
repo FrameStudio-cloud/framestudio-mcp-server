@@ -38,7 +38,8 @@ export function registerKeelTools(server: McpServer) {
     "framestudio_renew_shop",
     {
       title: "Renew Shop Subscription",
-      description: "Extend a shop's subscription by N days.",
+      description:
+        "Extend a shop's subscription by N days. Opt-in recordPayment also logs a subscription payment (dashboard parity: the UI records one on every renew).",
       inputSchema: RenewShopSchema.shape,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
@@ -48,21 +49,52 @@ export function registerKeelTools(server: McpServer) {
         const token = getKeelAdminToken();
         const now = keelTimestamp();
         const expiresAt = new Date(Date.now() + params.days * 86400000).toISOString();
+        // Dashboard parity: clear any lock on renew, otherwise an expired shop
+        // stays locked even with a fresh subscription.
         const { error: shopErr } = await db.rpc("admin_update_shop", {
           p_token: token,
           p_shop_id: params.shopId,
           p_subscription_expires_at: expiresAt,
+          p_clear_locked_at: true,
           p_last_renewed_at: now,
         });
         if (shopErr) throw shopErr;
+        // Resolve the shop name + plan for the activity feed (dashboard logs names, not IDs).
+        let shopName: string = params.shopId;
+        let shopPlan = "starter";
+        const { data: shops } = await db.rpc("admin_list_keel_shops", { p_token: token });
+        const match = (shops || []).find((s: { id: string }) => s.id === params.shopId);
+        if (match?.name) shopName = match.name;
+        if (match?.plan) shopPlan = match.plan;
         await db.rpc("admin_log_activity", {
           p_token: token,
-          p_action: "subscription",
-          p_shop: params.shopId,
+          p_action: "renewal",
+          p_shop: shopName,
           p_detail: `Renewed for ${params.days} days`,
           p_timestamp: now,
         });
-        return { content: [{ type: "text", text: `Shop ${params.shopId} renewed for ${params.days} days. Expires: ${expiresAt}` }] };
+        let paymentNote = "";
+        if (params.recordPayment) {
+          const monthly: Record<string, number> = { free: 0, starter: 1000, beta: 500, pro: 2000 };
+          const amount = params.amount ?? Math.round(((monthly[shopPlan] ?? 0) / 30) * params.days);
+          if (amount > 0) {
+            const months = Math.max(1, Math.round(params.days / 30));
+            const { error: payErr } = await db.rpc("admin_record_subscription_payment", {
+              p_token: token,
+              p_shop_id: params.shopId,
+              p_shop_name: shopName,
+              p_amount: amount,
+              p_plan: shopPlan,
+              p_months: months,
+              p_paid_at: now,
+              p_method: params.method,
+              p_notes: `${params.days}-day renewal`,
+            });
+            if (payErr) throw payErr;
+            paymentNote = ` Payment of KES ${amount.toLocaleString()} recorded (${params.method}).`;
+          }
+        }
+        return { content: [{ type: "text", text: `Shop ${shopName} renewed for ${params.days} days. Expires: ${expiresAt}.${paymentNote}` }] };
       } catch (e) { return { content: [{ type: "text", text: handleError(e) }] }; }
     }
   );
@@ -86,14 +118,18 @@ export function registerKeelTools(server: McpServer) {
           p_locked_at: now,
         });
         if (error) throw error;
+        let shopName: string = params.shopId;
+        const { data: shops } = await db.rpc("admin_list_keel_shops", { p_token: token });
+        const match = (shops || []).find((s: { id: string }) => s.id === params.shopId);
+        if (match?.name) shopName = match.name;
         await db.rpc("admin_log_activity", {
           p_token: token,
-          p_action: "flag",
-          p_shop: params.shopId,
-          p_detail: "Shop locked",
+          p_action: "expiry",
+          p_shop: shopName,
+          p_detail: "Locked by admin",
           p_timestamp: now,
         });
-        return { content: [{ type: "text", text: `Shop ${params.shopId} locked.` }] };
+        return { content: [{ type: "text", text: `Shop ${shopName} locked.` }] };
       } catch (e) { return { content: [{ type: "text", text: handleError(e) }] }; }
     }
   );
