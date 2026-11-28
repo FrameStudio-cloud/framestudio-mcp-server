@@ -10,12 +10,16 @@ import {
   CreateStudioAssetSchema,
   ListStudioLinksSchema,
   CreateStudioLinkSchema,
+  ListStudioLibrarySchema,
+  CreateStudioLibraryEntrySchema,
+  UpdateStudioLibraryEntrySchema,
 } from "../schemas.js";
 import { toCamelCase, handleError, AUTH_USER_ID } from "../utils.js";
 
 /**
  * Studio is the studio's own record: the documents it writes (terms, vision,
- * goals), the brand assets it hands out, and the sites it runs on.
+ * goals), the brand assets it hands out, the sites it runs on, and the Library —
+ * the shelf of repos, libraries, sites, tools and articles worth passing on.
  *
  * Deliberately unlike `jobs` and `team`:
  *   - No guard triggers, so the secret key writes fine. The one thing that
@@ -73,6 +77,129 @@ async function loadDoc(db: ReturnType<typeof getMainClient>, ref: string) {
   if (error) throw error;
   if (!data) throw new Error(`No studio document matches "${ref}".`);
   return data as Record<string, unknown>;
+}
+
+// ── The Library ──────────────────────────────────────────────────────────────
+//
+// A port of the rules in the dashboard's src/lib/library.js, not a second
+// opinion: the same tag cap, the same address normalisation, the same "is this
+// the find we already have" question. That file is dependency-free so both
+// sides can hold the rule without one importing the other's bundle.
+
+const LIBRARY_MAX_TAGS = 8;
+const LIBRARY_MAX_TAG_LENGTH = 24;
+
+const ALLOWED_SCHEME = /^(https?:|mailto:)/i;
+const BARE_HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#].*)?$/i;
+
+/**
+ * A URL this app is willing to put in an href, or null.
+ *
+ * Refuses schemes that execute (the owner can paste `javascript:` as easily as
+ * anyone) and repairs a bare `sileo.dev` to `https://sileo.dev` rather than
+ * storing a relative address that opens `/studio/sileo.dev`.
+ */
+function safeExternalUrl(value: string | undefined): string | null {
+  const raw = String(value ?? "").trim();
+  if (!raw) return null;
+  if (ALLOWED_SCHEME.test(raw)) return raw;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(raw)) return null;
+  if (BARE_HOST.test(raw) && !/\s/.test(raw)) return `https://${raw}`;
+  return null;
+}
+
+/** The address two entries are compared by: scheme/www/slash/fragment are noise. */
+function libraryUrlKey(url: string | undefined): string {
+  const safe = safeExternalUrl(url);
+  if (!safe) return "";
+  try {
+    const parsed = new URL(safe);
+    const path = parsed.pathname.replace(/\/+$/, "");
+    return `${parsed.protocol}//${parsed.host.replace(/^www\./, "").toLowerCase()}${path}${parsed.search}`;
+  } catch {
+    return "";
+  }
+}
+
+/** `"a, b ,a"` → `["a","b"]`, capped and deduped the way the editor does it. */
+function parseTags(value: string[] | string | undefined): string[] {
+  const parts = Array.isArray(value) ? value : String(value ?? "").split(",");
+  const seen = new Set<string>();
+  const tags: string[] = [];
+  for (const part of parts) {
+    const tag = String(part ?? "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, LIBRARY_MAX_TAG_LENGTH);
+    if (!tag) continue;
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    tags.push(tag);
+    if (tags.length >= LIBRARY_MAX_TAGS) break;
+  }
+  return tags;
+}
+
+/** By UUID, or by exact title — the shelf has no slug, and titles are what people say. */
+async function loadLibraryEntry(db: ReturnType<typeof getMainClient>, ref: string) {
+  const trimmed = ref.trim();
+  if (UUID_RE.test(trimmed)) {
+    const { data, error } = await db
+      .from("studio_library")
+      .select("*")
+      .eq("workspace_id", AUTH_USER_ID)
+      .eq("id", trimmed)
+      .maybeSingle();
+    if (error) throw error;
+    if (!data) throw new Error(`No library entry has the id "${trimmed}".`);
+    return data as Record<string, unknown>;
+  }
+
+  // Matched in JS rather than with ilike: `%` and `_` are wildcards there, and
+  // a title is allowed to contain either.
+  const { data, error } = await db
+    .from("studio_library")
+    .select("id,title")
+    .eq("workspace_id", AUTH_USER_ID);
+  if (error) throw error;
+  const wanted = trimmed.toLowerCase();
+  const hit = ((data ?? []) as Record<string, unknown>[]).find(
+    (row) => String(row.title ?? "").trim().toLowerCase() === wanted
+  );
+  if (!hit) throw new Error(`No library entry is titled "${trimmed}".`);
+
+  const row = await db
+    .from("studio_library")
+    .select("*")
+    .eq("id", hit.id)
+    .eq("workspace_id", AUTH_USER_ID)
+    .maybeSingle();
+  if (row.error) throw row.error;
+  if (!row.data) throw new Error(`No library entry is titled "${trimmed}".`);
+  return row.data as Record<string, unknown>;
+}
+
+/** The existing card this entry duplicates, or null. */
+async function findLibraryDuplicate(
+  db: ReturnType<typeof getMainClient>,
+  { title, url }: { title?: string; url?: string },
+  ignoreId?: string
+) {
+  const { data, error } = await db
+    .from("studio_library")
+    .select("id,title,url")
+    .eq("workspace_id", AUTH_USER_ID);
+  if (error) throw error;
+
+  const key = libraryUrlKey(url);
+  const name = String(title ?? "").trim().toLowerCase();
+  for (const row of (data ?? []) as Record<string, unknown>[]) {
+    if (ignoreId && row.id === ignoreId) continue;
+    if (key && libraryUrlKey(String(row.url ?? "")) === key) return row;
+    if (name && String(row.title ?? "").trim().toLowerCase() === name) return row;
+  }
+  return null;
 }
 
 export function registerStudioTools(server: McpServer) {
@@ -428,6 +555,200 @@ export function registerStudioTools(server: McpServer) {
             {
               type: "text",
               text: `Studio link recorded: ${params.label}.\n\n${JSON.stringify(toCamelCase(data), null, 2)}`,
+            },
+          ],
+        };
+      } catch (e) {
+        return { content: [{ type: "text", text: handleError(e) }] };
+      }
+    }
+  );
+
+  server.registerTool(
+    "framestudio_list_studio_library",
+    {
+      title: "List Studio Library",
+      description: `The Library shelf on the FrameStudio page - the repos, libraries, sites, tools and articles this studio found worth passing on - with kind, status ("worth a look" / "using it" / "passed"), tags, and who added them. Newest first, because a shelf is a feed.`,
+      inputSchema: ListStudioLibrarySchema.shape,
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (params) => {
+      try {
+        const db = getMainClient();
+        let query = db
+          .from("studio_library")
+          .select("id,title,url,kind,status,summary,note,tags,added_by,created_at,updated_at")
+          .eq("workspace_id", AUTH_USER_ID);
+
+        if (params.kind) query = query.eq("kind", params.kind);
+        if (params.status) query = query.eq("status", params.status);
+        if (params.tag) query = query.contains("tags", [params.tag]);
+        if (params.search) {
+          const term = params.search.replace(/[%,()]/g, " ").trim();
+          if (term) {
+            query = query.or(
+              `title.ilike.%${term}%,summary.ilike.%${term}%,note.ilike.%${term}%,url.ilike.%${term}%`
+            );
+          }
+        }
+
+        const { data, error } = await query
+          .order("created_at", { ascending: false })
+          .range(params.offset, params.offset + params.limit - 1);
+        if (error) throw error;
+
+        const rows = (data ?? []) as Record<string, unknown>[];
+        return {
+          content: [
+            {
+              type: "text",
+              text: rows.length
+                ? JSON.stringify(toCamelCase(rows), null, 2)
+                : "_Nothing on the Library shelf matches that. It ships empty on purpose - it is a record of finds, not seeded copy._",
+            },
+          ],
+        };
+      } catch (e) {
+        return { content: [{ type: "text", text: handleError(e) }] };
+      }
+    }
+  );
+
+  server.registerTool(
+    "framestudio_create_studio_library_entry",
+    {
+      title: "Add to Studio Library",
+      description: `Put a find on the Library shelf: a repo, library, site, tool or article, with what it is (summary) and why it is here (note). The URL is repaired from a bare domain and refused if it is an unsafe scheme. Refuses to add a second card for the same address or the same title unless allowDuplicate is set.`,
+      inputSchema: CreateStudioLibraryEntrySchema.shape,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async (params) => {
+      try {
+        const db = getMainClient();
+        const title = params.title.trim();
+        if (!title) throw new Error("A library entry needs a title - the name someone would recognise.");
+
+        const url = safeExternalUrl(params.url);
+        if (!url) {
+          throw new Error(
+            `"${params.url}" is not an address this app will link to. Something like https://sileo.dev works.`
+          );
+        }
+
+        if (!params.allowDuplicate) {
+          const existing = await findLibraryDuplicate(db, { title, url });
+          if (existing) {
+            throw new Error(
+              `That find is already on the shelf as "${existing.title}" (${existing.url}). Update that card with framestudio_update_studio_library_entry instead, or pass allowDuplicate: true if this really is a second entry.`
+            );
+          }
+        }
+
+        const { data, error } = await db
+          .from("studio_library")
+          .insert({
+            workspace_id: AUTH_USER_ID,
+            added_by: AUTH_USER_ID,
+            updated_by: AUTH_USER_ID,
+            title,
+            url,
+            kind: params.kind ?? "site",
+            status: params.status ?? "worth",
+            summary: params.summary ?? null,
+            note: params.note ?? null,
+            tags: parseTags(params.tags),
+          })
+          .select()
+          .single();
+        if (error) throw error;
+
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Added "${title}" to the Library.\n\n${JSON.stringify(toCamelCase(data), null, 2)}`,
+            },
+          ],
+        };
+      } catch (e) {
+        return { content: [{ type: "text", text: handleError(e) }] };
+      }
+    }
+  );
+
+  server.registerTool(
+    "framestudio_update_studio_library_entry",
+    {
+      title: "Update Studio Library Entry",
+      description: `Edit a Library entry - move it from "worth" to "using" once it is actually in the stack, fix a summary, add tags, or record a pass with the reason in the note. Accepts a UUID or the exact title. Only pass what changes.`,
+      inputSchema: UpdateStudioLibraryEntrySchema.shape,
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (params) => {
+      try {
+        const db = getMainClient();
+        const before = await loadLibraryEntry(db, params.entry);
+        const beforeId = String(before.id);
+
+        const patch: Record<string, unknown> = {
+          updated_by: AUTH_USER_ID,
+          // No trigger stamps this - the dashboard writes it on every save, and
+          // the shelf is ordered by created_at, so this is provenance not sorting.
+          updated_at: new Date().toISOString(),
+        };
+
+        if (params.title !== undefined) {
+          const title = params.title.trim();
+          if (!title) throw new Error("A library entry needs a title.");
+          patch.title = title;
+        }
+        if (params.url !== undefined) {
+          const url = safeExternalUrl(params.url);
+          if (!url) {
+            throw new Error(
+              `"${params.url}" is not an address this app will link to. Something like https://sileo.dev works.`
+            );
+          }
+          patch.url = url;
+        }
+        if (params.kind !== undefined) patch.kind = params.kind;
+        if (params.status !== undefined) patch.status = params.status;
+        if (params.summary !== undefined) patch.summary = params.summary;
+        if (params.note !== undefined) patch.note = params.note;
+        if (params.tags !== undefined) patch.tags = parseTags(params.tags);
+
+        // Warn rather than block: the dashboard lets one find wear two cards
+        // ("Sileo" the library and "Sileo" its docs page) and the tool shouldn't
+        // be stricter than the page it writes to.
+        let duplicateNote = "";
+        if (patch.title !== undefined || patch.url !== undefined) {
+          const duplicate = await findLibraryDuplicate(
+            db,
+            {
+              title: (patch.title ?? before.title) as string,
+              url: (patch.url ?? before.url) as string,
+            },
+            beforeId
+          );
+          if (duplicate) {
+            duplicateNote = `\n\nNote: "${duplicate.title}" already points at the same find (${duplicate.url}).`;
+          }
+        }
+
+        const { data, error } = await db
+          .from("studio_library")
+          .update(patch)
+          .eq("id", beforeId)
+          .eq("workspace_id", AUTH_USER_ID)
+          .select()
+          .single();
+        if (error) throw error;
+
+        return {
+          content: [
+            {
+              type: "text",
+              text: `Updated "${data.title}" on the Library.${duplicateNote}\n\n${JSON.stringify(toCamelCase(data), null, 2)}`,
             },
           ],
         };

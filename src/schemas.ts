@@ -1025,3 +1025,77 @@ export const CreateStudioLinkSchema = z.object({
   icon: z.string().optional().describe("Icon key used by the page (default site)"),
   sortOrder: z.number().int().optional(),
 });
+
+// ── Studio Library (the shelf of finds) ──────────────────────────────────────
+//
+// Mirrors src/lib/library.js in the dashboard: the kinds, the statuses and the
+// tag limits are `check` constraints on studio_library, so a tool that invents
+// a seventh kind gets a constraint error rather than a card the filter chips
+// cannot show.
+
+export const LIBRARY_KIND_VALUES = [
+  "repo",
+  "library",
+  "site",
+  "article",
+  "tool",
+  "other",
+] as const;
+
+export const LIBRARY_STATUS_VALUES = ["worth", "using", "passed"] as const;
+
+/** Tags as a comma-separated string or an array; both mean the same shelf. */
+const LibraryTagsSchema = z
+  .union([z.array(z.string()), z.string()])
+  .optional()
+  .describe(
+    'Tags, e.g. ["tailwind","ui"] or "tailwind, ui". Deduped case-insensitively, capped at 8 tags of 24 chars'
+  );
+
+export const ListStudioLibrarySchema = z.object({
+  kind: z.enum(LIBRARY_KIND_VALUES).optional().describe("Filter by kind"),
+  status: z
+    .enum(LIBRARY_STATUS_VALUES)
+    .optional()
+    .describe("worth = worth a look, using = in the stack, passed = tried and rejected"),
+  tag: z.string().optional().describe("Only entries wearing this tag"),
+  search: z.string().optional().describe("Partial match on title, summary, note or URL"),
+  limit: LimitSchema,
+  offset: OffsetSchema,
+});
+
+export const CreateStudioLibraryEntrySchema = z.object({
+  title: z.string().min(1).describe("What it is called, e.g. Sileo"),
+  url: z
+    .string()
+    .min(1)
+    .describe("Where it lives. A bare domain is repaired to https://, an unsafe scheme is refused"),
+  kind: z.enum(LIBRARY_KIND_VALUES).optional().describe("Default site"),
+  status: z
+    .enum(LIBRARY_STATUS_VALUES)
+    .optional()
+    .describe("Default worth. Use using only for something actually in the stack"),
+  summary: z.string().optional().describe("One line saying what it is"),
+  note: z
+    .string()
+    .optional()
+    .describe("Why it is here: what we would use it for, what we tried, why we passed"),
+  tags: LibraryTagsSchema,
+  allowDuplicate: z
+    .boolean()
+    .optional()
+    .describe(
+      "Insert even when the same URL or the same title is already on the shelf. Off by default, because a second card for one find is usually a mistake"
+    ),
+});
+
+export const UpdateStudioLibraryEntrySchema = z.object({
+  entry: z.string().min(1).describe("Entry UUID, or its exact title"),
+  title: z.string().min(1).optional(),
+  url: z.string().min(1).optional(),
+  kind: z.enum(LIBRARY_KIND_VALUES).optional(),
+  status: z.enum(LIBRARY_STATUS_VALUES).optional(),
+  summary: z.string().optional(),
+  note: z.string().optional(),
+  tags: LibraryTagsSchema,
+});
