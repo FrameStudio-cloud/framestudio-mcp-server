@@ -14,7 +14,7 @@ export function registerLinkTools(server: McpServer) {
     {
       title: "List Links",
       description: `List categorized links. Filter by category (client-sites/products/internal), favourite status, or search.`,
-      inputSchema: ListLinksSchema.shape,
+      inputSchema: ListLinksSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -39,7 +39,7 @@ export function registerLinkTools(server: McpServer) {
     {
       title: "Create Link",
       description: "Add a new link to the hub.",
-      inputSchema: CreateLinkSchema.shape,
+      inputSchema: CreateLinkSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (params) => {
@@ -58,7 +58,7 @@ export function registerLinkTools(server: McpServer) {
     {
       title: "Update Link",
       description: "Update an existing link.",
-      inputSchema: UpdateLinkSchema.shape,
+      inputSchema: UpdateLinkSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -78,7 +78,7 @@ export function registerLinkTools(server: McpServer) {
     {
       title: "Delete Link",
       description: "Delete a link.",
-      inputSchema: DeleteLinkSchema.shape,
+      inputSchema: DeleteLinkSchema,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {

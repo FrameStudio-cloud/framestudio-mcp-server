@@ -15,7 +15,7 @@ export function registerTimerTools(server: McpServer) {
     {
       title: "List Timers",
       description: "List elapsed/stopwatch timers. Filter by running state.",
-      inputSchema: ListTimersSchema.shape,
+      inputSchema: ListTimersSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -37,7 +37,7 @@ export function registerTimerTools(server: McpServer) {
       title: "Create Timer",
       description:
         "Start a timer. elapsed = days-since-milestone (runs from creation), stopwatch = pausable. Elapsed timers start running immediately.",
-      inputSchema: CreateTimerSchema.shape,
+      inputSchema: CreateTimerSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (params) => {
@@ -67,7 +67,7 @@ export function registerTimerTools(server: McpServer) {
     {
       title: "Update Timer",
       description: "Rename a timer or edit its description/type. Only pass fields you want to change.",
-      inputSchema: UpdateTimerSchema.shape,
+      inputSchema: UpdateTimerSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -88,7 +88,7 @@ export function registerTimerTools(server: McpServer) {
       title: "Toggle Timer",
       description:
         "Pause a running stopwatch or resume a paused one (accumulates elapsed time). No-op on elapsed-type timers, mirroring the dashboard.",
-      inputSchema: ToggleTimerSchema.shape,
+      inputSchema: ToggleTimerSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -122,7 +122,7 @@ export function registerTimerTools(server: McpServer) {
     {
       title: "Reset Timer",
       description: "Restart an elapsed timer from now, or zero a stopwatch (stops + clears accumulated time).",
-      inputSchema: ResetTimerSchema.shape,
+      inputSchema: ResetTimerSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {

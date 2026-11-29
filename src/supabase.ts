@@ -156,7 +156,7 @@ export function getOwnerClient(ownerUserId: string): SupabaseClient {
       "This tool writes a guarded table, so it must act as a real user. " +
         "Add the project's JWT secret (Supabase -> Project Settings -> API -> JWT Settings -> JWT Secret) " +
         "to ~/.secrets/fs-supabase-jwt-secret, or set SUPABASE_JWT_SECRET / SUPABASE_OWNER_JWT. " +
-        "Reads keep working without it; only writes to `jobs` need it."
+        "Reads keep working without it; only the tools that act on your behalf - job writes and publishing prices - need it."
     );
   }
 

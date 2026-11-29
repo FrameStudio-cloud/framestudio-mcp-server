@@ -25,7 +25,7 @@ export function registerKeelDocTools(server: McpServer) {
       title: "List Keel Docs",
       description:
         "List Keel help-center guides. Filters: category, mode (both/product/service), published, search on title/summary/category.",
-      inputSchema: ListKeelDocsSchema.shape,
+      inputSchema: ListKeelDocsSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (params) => {
@@ -55,7 +55,7 @@ export function registerKeelDocTools(server: McpServer) {
     {
       title: "Get Keel Doc",
       description: "Get a single Keel help-center guide by ID or slug.",
-      inputSchema: GetKeelDocSchema.shape,
+      inputSchema: GetKeelDocSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (params) => {
@@ -82,7 +82,7 @@ export function registerKeelDocTools(server: McpServer) {
       title: "Create Keel Doc",
       description:
         "Create a Keel help-center guide. Content is sections: [{ heading?, paragraphs[]?, steps[]? }]. Slug auto-generated from title if omitted.",
-      inputSchema: CreateKeelDocSchema.shape,
+      inputSchema: CreateKeelDocSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     async (params) => {
@@ -113,7 +113,7 @@ export function registerKeelDocTools(server: McpServer) {
     {
       title: "Update Keel Doc",
       description: "Update a Keel help-center guide. Only pass fields you want to change (content replaces sections).",
-      inputSchema: UpdateKeelDocSchema.shape,
+      inputSchema: UpdateKeelDocSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (params) => {

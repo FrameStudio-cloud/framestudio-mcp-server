@@ -14,7 +14,7 @@ export function registerAnnouncementTools(server: McpServer) {
       title: "List Announcements",
       description:
         "List Keel POS announcements. Filters: variant (info/warning/alert/sale/maintenance), activeOnly (started, not expired).",
-      inputSchema: ListAnnouncementsSchema.shape,
+      inputSchema: ListAnnouncementsSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (params) => {
@@ -44,7 +44,7 @@ export function registerAnnouncementTools(server: McpServer) {
       title: "Create Announcement",
       description:
         "Create a Keel POS announcement (variant info/warning/alert/sale/maintenance, scheduling, link).",
-      inputSchema: CreateAnnouncementSchema.shape,
+      inputSchema: CreateAnnouncementSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     async (params) => {
@@ -79,7 +79,7 @@ export function registerAnnouncementTools(server: McpServer) {
     {
       title: "Update Announcement",
       description: "Update a Keel POS announcement. Only pass fields you want to change.",
-      inputSchema: UpdateAnnouncementSchema.shape,
+      inputSchema: UpdateAnnouncementSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (params) => {

@@ -81,7 +81,7 @@ export function registerTeamTools(server: McpServer) {
     {
       title: "List Team",
       description: `Everyone in the workspace with their role, status, effective capabilities, and whether they can actually open assigned jobs. Use this before assigning work: it shows the two things that silently break a handoff - no jobs capability, or a temporary password that has not been replaced (which makes every capability read as empty).`,
-      inputSchema: ListTeamSchema.shape,
+      inputSchema: ListTeamSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async () => {
@@ -146,7 +146,7 @@ export function registerTeamTools(server: McpServer) {
     {
       title: "List Roles",
       description: `The workspace's roles and the capabilities each one holds. Roles are the shared default; per-person overrides are set with framestudio_grant_capabilities.`,
-      inputSchema: ListRolesSchema.shape,
+      inputSchema: ListRolesSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async () => {
@@ -170,7 +170,7 @@ export function registerTeamTools(server: McpServer) {
     {
       title: "Grant Or Revoke Capabilities",
       description: `Set per-person capability overrides - the narrow way to unblock a handoff, e.g. grant ["jobs:assigned"] to one developer without widening the role for everyone. Pass only the lists you want to change; existing overrides are preserved. Revoking wins over the role.`,
-      inputSchema: GrantCapabilitiesSchema.shape,
+      inputSchema: GrantCapabilitiesSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -259,7 +259,7 @@ export function registerTeamTools(server: McpServer) {
     {
       title: "Set Member Role",
       description: `Move someone to a different role. Per-person overrides survive the change, so revoke anything the old role granted and the new one would still carry.`,
-      inputSchema: SetMemberRoleSchema.shape,
+      inputSchema: SetMemberRoleSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -327,7 +327,7 @@ export function registerTeamTools(server: McpServer) {
     {
       title: "Set Member Status",
       description: `Activate or suspend someone. Suspending denies every read and write instantly through RLS, without deleting their records - the safe offboarding step.`,
-      inputSchema: SetMemberStatusSchema.shape,
+      inputSchema: SetMemberStatusSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -374,7 +374,7 @@ export function registerTeamTools(server: McpServer) {
     {
       title: "Check Job Access",
       description: `Answer the only question that matters before a handoff: can this person open this job? Emulates the job read policies from their effective capabilities. Treat "no" as truth and "yes" as very likely - confirm a yes by signing in as them, or with the SQL included in the result.`,
-      inputSchema: CheckJobAccessSchema.shape,
+      inputSchema: CheckJobAccessSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {

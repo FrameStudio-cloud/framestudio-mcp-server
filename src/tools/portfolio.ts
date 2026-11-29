@@ -22,10 +22,10 @@ export function registerPortfolioTools(server: McpServer) {
     "framestudio_list_portfolio",
     {
       title: "List Portfolio Projects",
-      description: `List portfolio projects. Supports search by title/excerpt/tags, filtering by category (Websites/Bots/Dashboards), site (all/framestudio/keel), and published status.
+      description: `List portfolio projects. Supports search by title/excerpt/tags, filtering by category (Websites/Bots/Dashboards), kind (project/design), site (all/framestudio/keel), and published status.
 
-Returns: Array of portfolio project objects with fields: id, title, slug, category, excerpt, date, tags, liveUrl, site, published, coverPalette, sortOrder, screenshots, palette, fonts, stack, story.`,
-      inputSchema: ListPortfolioSchema.shape,
+Returns: Array of portfolio project objects with fields: id, title, slug, category, kind, coverFit, excerpt, date, tags, liveUrl, site, published, coverPalette, sortOrder, screenshots, palette, fonts, stack, story.`,
+      inputSchema: ListPortfolioSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -33,6 +33,7 @@ Returns: Array of portfolio project objects with fields: id, title, slug, catego
         const db = getMainClient();
         let query = db.from("portfolio_projects").select("*");
         if (params.category) query = query.eq("category", params.category);
+        if (params.kind) query = query.eq("kind", params.kind);
         if (params.site) query = query.eq("site", params.site);
         if (params.published !== undefined) query = query.eq("published", params.published);
         if (params.search) {
@@ -58,7 +59,7 @@ Returns: Array of portfolio project objects with fields: id, title, slug, catego
     {
       title: "Get Portfolio Project",
       description: "Get a single portfolio project by ID with all fields including screenshots, palette, fonts, stack, and story.",
-      inputSchema: GetPortfolioSchema.shape,
+      inputSchema: GetPortfolioSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -82,7 +83,7 @@ Returns: Array of portfolio project objects with fields: id, title, slug, catego
     {
       title: "Get Portfolio by Slug",
       description: "Get a single portfolio project by its URL slug.",
-      inputSchema: GetPortfolioBySlugSchema.shape,
+      inputSchema: GetPortfolioBySlugSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -107,8 +108,10 @@ Returns: Array of portfolio project objects with fields: id, title, slug, catego
       title: "Create Portfolio Project",
       description: `Add a new portfolio project. If slug is omitted, it's auto-generated from the title.
 
-Required: title. Everything else is optional with sensible defaults (category: "Websites", site: "all", published: false).`,
-      inputSchema: CreatePortfolioSchema.shape,
+Required: title. Everything else is optional with sensible defaults (category: "Websites", kind: "project", coverFit: "cover", site: "all", published: false).
+
+Use kind: "design" for a single section — a hero, a console, a document — which lands on the design shelf at /portfolio/designs/<slug> rather than the work grid.`,
+      inputSchema: CreatePortfolioSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (params) => {
@@ -136,7 +139,7 @@ Required: title. Everything else is optional with sensible defaults (category: "
     {
       title: "Update Portfolio Project",
       description: "Update an existing portfolio project. Only pass fields you want to change.",
-      inputSchema: UpdatePortfolioSchema.shape,
+      inputSchema: UpdatePortfolioSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -165,7 +168,7 @@ Required: title. Everything else is optional with sensible defaults (category: "
     {
       title: "Delete Portfolio Project",
       description: "Permanently delete a portfolio project.",
-      inputSchema: DeletePortfolioSchema.shape,
+      inputSchema: DeletePortfolioSchema,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {

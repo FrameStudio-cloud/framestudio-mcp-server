@@ -1,0 +1,137 @@
+# FrameStudio MCP Server
+
+An MCP server that gives agents direct access to FrameStudio's dashboard data —
+clients, jobs, invoices, Keel shops, team, studio documents, portfolio, and the
+rest. Every tool is prefixed `framestudio_`.
+
+Runs over stdio. Reads Supabase credentials from the environment.
+
+```bash
+pnpm install
+pnpm dev      # tsx watch, runs src/index.ts directly
+pnpm build    # tsc -> dist/
+pnpm start    # node dist/index.js
+```
+
+Registered in `~/.config/opencode/opencode.json` under `mcp.servers.framestudio`.
+
+---
+
+## Layout
+
+```
+src/
+├─ index.ts            entry point, registers every tool group
+├─ schemas.ts          one Zod schema per tool, all exported
+├─ tools/*.ts          one file per domain (clients, jobs, portfolio, …)
+└─ helpers             toCamelCase / toSnakeCase / handleError
+```
+
+Each `tools/<domain>.ts` exports a `register<Domain>Tools(server)` function that
+the entry point calls. Adding a tool is a schema plus a `registerTool` block.
+
+---
+
+## The one rule that matters
+
+**Register the schema itself — never `SomeSchema.shape`.**
+
+```ts
+// CORRECT
+server.registerTool("framestudio_create_portfolio", {
+  inputSchema: CreatePortfolioSchema,
+}, handler);
+
+// WRONG — silently drops unknown parameters
+server.registerTool("framestudio_create_portfolio", {
+  inputSchema: CreatePortfolioSchema.shape,
+}, handler);
+```
+
+Taking `.shape` and handing it to the SDK rebuilds a plain `z.object()`, which
+**throws away the `.strict()`** the schema was defined with. Zod's default is to
+*strip* unknown keys, so a misspelled or unsupported parameter disappears and the
+call returns success. There is no error, no warning, and the row is written
+without the field you asked for.
+
+This was a real bug: `kind` and `coverFit` were rejected by the database schema
+for weeks while every caller got a 200.
+
+The SDK accepts a full Zod object and parses with it, which preserves `.strict()`
+and returns `-32602 Unrecognized key` for anything unexpected. Verified over an
+in-memory transport:
+
+```
+inputSchema: Schema.shape  ->  ACCEPTED (stripped)
+inputSchema: Schema        ->  REJECTED: Unrecognized key
+```
+
+**Every schema in `schemas.ts` must also be `.strict()`.** A schema without it
+still strips, even when registered correctly. Both halves are required.
+
+---
+
+## Adding a tool
+
+1. Add the schema to `schemas.ts` — object-level `.strict()` on, sensible
+   defaults, `.describe()` on anything a model could misread.
+2. Add the `registerTool` block in the right `tools/*.ts`, passing the schema.
+3. Return `{ content: [{ type: "text", text: … }] }`, with `toCamelCase()` on
+   anything read from the database.
+4. Wrap the handler in `try/catch` and return `handleError(e)`.
+5. `pnpm build` — `dist/` is gitignored but `tsc` is the type gate.
+
+Writes that reach the database still pass through the dashboard's RLS and
+triggers. The service credential bypasses RLS, so a tool is not a permission
+system: `jobs_guard()` decides what is legal, not the MCP.
+
+---
+
+## Reference: portfolio
+
+`portfolio_projects` holds both shelves of the work page.
+
+| Field | Type | Notes |
+|---|---|---|
+| `kind` | `project` \| `design` | `project` = whole build (work grid). `design` = one section of a site (design shelf). Defaults to `project`. |
+| `coverFit` | `cover` \| `contain` | How the first screenshot fills its card. `contain` for tall or very wide captures. |
+| `coverPalette` | 0–5 | Placeholder gradient index, **not** the site's real colours. |
+| `published` | boolean | Post `false` unless told to publish. |
+
+`screenshots`, `palette`, `fonts`, `stack` and `story` are nested arrays that
+round-trip independently — verify each with `get_portfolio` after a write,
+because a partial write is silent.
+
+---
+
+## Reference: pricing
+
+`pricing_items` is the working list; `pricing_publications` is what a website
+reads. Two tables, because "save a figure" and "show it to a customer" are
+different moments.
+
+| Field | Type | Notes |
+|---|---|---|
+| `priceMode` | `fixed` \| `from` \| `range` \| `custom` | Decides which figures are legal. `custom` carries none and prints *Let's talk*. |
+| `amount` / `amountMax` | number \| null | `pricing_amount_shape` enforces the pairing: custom = neither, range = both, anything else = `amount` only. |
+| `period` | `project` \| `month` \| `year` \| `day` \| `each` \| `none` | What the figure buys. |
+| `included` | boolean | `false` = draft: kept in the list, left out of every publish. |
+| `internalNote` | string | Why the number is that number. Never published — it is not in the RPC payload at all. |
+
+**Editing is not publishing.** `update_pricing_item` changes the working list and
+nothing else; `publish_pricing` writes the snapshot. Between the two an item
+reads `state: "changed"` — saved, but the site still has the old figure.
+`get_published_pricing` returns the snapshot exactly as the site sees it, which is
+the only honest answer to "what do we charge?".
+
+Publishing runs as the owner (`getOwnerClient`) because `publish_pricing()`
+re-checks `team_can('pricing:publish')` against `auth.uid()`. Without a JWT
+secret the tool returns setup instructions and writes nothing.
+
+---
+
+## See also
+
+- `framestudio-dashboard/AGENTS.md` — the full tool inventory and the data model
+  the tools sit on.
+- The `portfolio-post` skill — how to build a portfolio entry end to end.

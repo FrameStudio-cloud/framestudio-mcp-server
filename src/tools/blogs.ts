@@ -25,7 +25,7 @@ export function registerBlogTools(server: McpServer) {
     {
       title: "List Blogs",
       description: `List blog posts. Filter by site (framestudio/keel), published status, or search title/excerpt.`,
-      inputSchema: ListBlogsSchema.shape,
+      inputSchema: ListBlogsSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -48,7 +48,7 @@ export function registerBlogTools(server: McpServer) {
     {
       title: "Get Blog",
       description: "Get a single blog post by ID.",
-      inputSchema: GetBlogSchema.shape,
+      inputSchema: GetBlogSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -66,7 +66,7 @@ export function registerBlogTools(server: McpServer) {
     {
       title: "Create Blog",
       description: "Create a new blog post.",
-      inputSchema: CreateBlogSchema.shape,
+      inputSchema: CreateBlogSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (params) => {
@@ -86,7 +86,7 @@ export function registerBlogTools(server: McpServer) {
     {
       title: "Update Blog",
       description: "Update an existing blog post.",
-      inputSchema: UpdateBlogSchema.shape,
+      inputSchema: UpdateBlogSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -106,7 +106,7 @@ export function registerBlogTools(server: McpServer) {
     {
       title: "Delete Blog",
       description: "Delete a blog post.",
-      inputSchema: DeleteBlogSchema.shape,
+      inputSchema: DeleteBlogSchema,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {

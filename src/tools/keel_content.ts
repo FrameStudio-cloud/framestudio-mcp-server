@@ -40,7 +40,7 @@ export function registerKeelContentTools(server: McpServer) {
       title: "List Content Items",
       description:
         "List Keel help videos linked to docs. Filters: docSlug, published, staleOnly (unreviewed 90+ days, the dashboard's staleness rule).",
-      inputSchema: ListContentItemsSchema.shape,
+      inputSchema: ListContentItemsSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (params) => {
@@ -70,7 +70,7 @@ export function registerKeelContentTools(server: McpServer) {
       title: "Create Content Item",
       description:
         "Add a help video linked to a Keel doc. Accepts a bare video ID or any pasted YouTube URL (watch/shorts/embed/youtu.be). New rows are stamped reviewed on creation, mirroring the dashboard.",
-      inputSchema: CreateContentItemSchema.shape,
+      inputSchema: CreateContentItemSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     async (params) => {
@@ -103,7 +103,7 @@ export function registerKeelContentTools(server: McpServer) {
       title: "Update Content Item",
       description:
         "Edit a help video (re-link doc, swap video, publish/unpublish) or re-confirm a stale one via markReviewed. Only pass fields you want to change.",
-      inputSchema: UpdateContentItemSchema.shape,
+      inputSchema: UpdateContentItemSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (params) => {

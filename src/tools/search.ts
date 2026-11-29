@@ -10,7 +10,7 @@ export function registerSearchTools(server: McpServer) {
       title: "Global Search",
       description:
         "Search across clients, focus tasks, links, invoices, and blogs in one call. Returns grouped hits {clients[], tasks[], links[], invoices[], blogs[]} — mirrors the dashboard Ctrl+K overlay.",
-      inputSchema: SearchAllSchema.shape,
+      inputSchema: SearchAllSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {

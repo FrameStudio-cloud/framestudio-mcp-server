@@ -14,7 +14,7 @@ export function registerNotificationTools(server: McpServer) {
     {
       title: "List Notifications",
       description: "List notifications. Filter to unread only.",
-      inputSchema: ListNotificationsSchema.shape,
+      inputSchema: ListNotificationsSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -35,7 +35,7 @@ export function registerNotificationTools(server: McpServer) {
     {
       title: "Mark Notification Read",
       description: "Mark a single notification as read.",
-      inputSchema: MarkNotificationReadSchema.shape,
+      inputSchema: MarkNotificationReadSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -56,7 +56,7 @@ export function registerNotificationTools(server: McpServer) {
     {
       title: "Mark All Notifications Read",
       description: "Mark every unread notification as read.",
-      inputSchema: MarkAllNotificationsReadSchema.shape,
+      inputSchema: MarkAllNotificationsReadSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async () => {
@@ -78,7 +78,7 @@ export function registerNotificationTools(server: McpServer) {
     {
       title: "Create Notification",
       description: "Push a notification into the bell feed (type, message, link).",
-      inputSchema: CreateNotificationSchema.shape,
+      inputSchema: CreateNotificationSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (params) => {

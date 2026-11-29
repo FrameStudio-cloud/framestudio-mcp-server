@@ -14,7 +14,7 @@ export function registerAgentTools(server: McpServer) {
       title: "List Agents",
       description:
         "List FrameStudio AI agent statuses (name, role, status, current lead/action, messages handled, last active, department). Mirrors the Agent Status page.",
-      inputSchema: ListAgentsSchema.shape,
+      inputSchema: ListAgentsSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async () => {
@@ -33,7 +33,7 @@ export function registerAgentTools(server: McpServer) {
       title: "List Leads",
       description:
         "List sales leads. Filter by status (e.g. qualifying/qualified/closed-won).",
-      inputSchema: ListLeadsSchema.shape,
+      inputSchema: ListLeadsSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -55,7 +55,7 @@ export function registerAgentTools(server: McpServer) {
       title: "List Conversations",
       description:
         "List recent agent/lead conversation messages with lead phone + name. Filter by leadId.",
-      inputSchema: ListConversationsSchema.shape,
+      inputSchema: ListConversationsSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {

@@ -17,7 +17,7 @@ export function registerClientTools(server: McpServer) {
       description: `List all clients from the FrameStudio dashboard. Supports search by name/business and filtering by pipeline stage.
 
 Returns: Array of client objects with fields: id, name, business, email, phone, whatsapp, liveUrl, projectStatus, invoiceStatus, projectValue, stage, notes.`,
-      inputSchema: ListClientsSchema.shape,
+      inputSchema: ListClientsSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -43,7 +43,7 @@ Returns: Array of client objects with fields: id, name, business, email, phone, 
     {
       title: "Get Client",
       description: "Get a single client by ID with all fields.",
-      inputSchema: GetClientSchema.shape,
+      inputSchema: GetClientSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -61,7 +61,7 @@ Returns: Array of client objects with fields: id, name, business, email, phone, 
     {
       title: "Create Client",
       description: "Add a new client to the FrameStudio dashboard.",
-      inputSchema: CreateClientSchema.shape,
+      inputSchema: CreateClientSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (params) => {
@@ -80,7 +80,7 @@ Returns: Array of client objects with fields: id, name, business, email, phone, 
     {
       title: "Update Client",
       description: "Update an existing client. Only pass fields you want to change.",
-      inputSchema: UpdateClientSchema.shape,
+      inputSchema: UpdateClientSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -100,7 +100,7 @@ Returns: Array of client objects with fields: id, name, business, email, phone, 
     {
       title: "Delete Client",
       description: "Permanently delete a client.",
-      inputSchema: DeleteClientSchema.shape,
+      inputSchema: DeleteClientSchema,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {

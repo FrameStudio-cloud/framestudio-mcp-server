@@ -208,7 +208,7 @@ export function registerStudioTools(server: McpServer) {
     {
       title: "List Studio Documents",
       description: `The studio's own documents - terms, vision, goals, playbooks - with slug, title and summary. Bodies are omitted here; fetch one with framestudio_get_studio_doc.`,
-      inputSchema: ListStudioDocsSchema.shape,
+      inputSchema: ListStudioDocsSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -253,7 +253,7 @@ export function registerStudioTools(server: McpServer) {
     {
       title: "Get Studio Document",
       description: `One studio document in full, including its markdown body. Accepts a slug or a UUID.`,
-      inputSchema: GetStudioDocSchema.shape,
+      inputSchema: GetStudioDocSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -272,7 +272,7 @@ export function registerStudioTools(server: McpServer) {
     {
       title: "Create Studio Document",
       description: `Write a new studio document. The slug is derived from the title unless given, and made unique by suffixing rather than failing. Body is markdown.`,
-      inputSchema: CreateStudioDocSchema.shape,
+      inputSchema: CreateStudioDocSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (params) => {
@@ -315,7 +315,7 @@ export function registerStudioTools(server: McpServer) {
     {
       title: "Update Studio Document",
       description: `Edit a studio document. Only pass what changes. Renaming the title does not move the slug unless you pass one, so existing links keep working.`,
-      inputSchema: UpdateStudioDocSchema.shape,
+      inputSchema: UpdateStudioDocSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -370,7 +370,7 @@ export function registerStudioTools(server: McpServer) {
     {
       title: "Delete Studio Document",
       description: `Delete a studio document permanently. There is no archive column on this table, so this is not reversible - prefer editing the body if the content may be wanted later.`,
-      inputSchema: DeleteStudioDocSchema.shape,
+      inputSchema: DeleteStudioDocSchema,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -396,7 +396,7 @@ export function registerStudioTools(server: McpServer) {
     {
       title: "List Studio Assets",
       description: `Brand assets (logos, wordmarks, marks) with their variant, format and where they live. The studio-brand bucket is public, so a storagePath is directly downloadable.`,
-      inputSchema: ListStudioAssetsSchema.shape,
+      inputSchema: ListStudioAssetsSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -435,7 +435,7 @@ export function registerStudioTools(server: McpServer) {
     {
       title: "Create Studio Asset",
       description: `Record a brand asset. Give a storagePath inside the public studio-brand bucket, or an externalUrl if it lives elsewhere - never a signed URL, which expires and turns the download into a dead button.`,
-      inputSchema: CreateStudioAssetSchema.shape,
+      inputSchema: CreateStudioAssetSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (params) => {
@@ -485,7 +485,7 @@ export function registerStudioTools(server: McpServer) {
     {
       title: "List Studio Links",
       description: `The sites and external places the studio runs on - live sites, dashboards, repos, social profiles - as recorded on the Studio page.`,
-      inputSchema: ListStudioLinksSchema.shape,
+      inputSchema: ListStudioLinksSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async () => {
@@ -521,7 +521,7 @@ export function registerStudioTools(server: McpServer) {
     {
       title: "Create Studio Link",
       description: `Record a site or external place the studio runs on. Full URLs with a scheme, or the page will render a link that goes nowhere.`,
-      inputSchema: CreateStudioLinkSchema.shape,
+      inputSchema: CreateStudioLinkSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (params) => {
@@ -569,7 +569,7 @@ export function registerStudioTools(server: McpServer) {
     {
       title: "List Studio Library",
       description: `The Library shelf on the FrameStudio page - the repos, libraries, sites, tools and articles this studio found worth passing on - with kind, status ("worth a look" / "using it" / "passed"), tags, and who added them. Newest first, because a shelf is a feed.`,
-      inputSchema: ListStudioLibrarySchema.shape,
+      inputSchema: ListStudioLibrarySchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -619,7 +619,7 @@ export function registerStudioTools(server: McpServer) {
     {
       title: "Add to Studio Library",
       description: `Put a find on the Library shelf: a repo, library, site, tool or article, with what it is (summary) and why it is here (note). The URL is repaired from a bare domain and refused if it is an unsafe scheme. Refuses to add a second card for the same address or the same title unless allowDuplicate is set.`,
-      inputSchema: CreateStudioLibraryEntrySchema.shape,
+      inputSchema: CreateStudioLibraryEntrySchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (params) => {
@@ -681,7 +681,7 @@ export function registerStudioTools(server: McpServer) {
     {
       title: "Update Studio Library Entry",
       description: `Edit a Library entry - move it from "worth" to "using" once it is actually in the stack, fix a summary, add tags, or record a pass with the reason in the note. Accepts a UUID or the exact title. Only pass what changes.`,
-      inputSchema: UpdateStudioLibraryEntrySchema.shape,
+      inputSchema: UpdateStudioLibraryEntrySchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {

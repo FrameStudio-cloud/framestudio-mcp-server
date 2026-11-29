@@ -17,7 +17,7 @@ export function registerKeelInsightTools(server: McpServer) {
       title: "Get Shop Activity",
       description:
         "Per-shop sales/expense activity powering the Keel Pulse has-data/empty filters. Omit shopId for all shops, keyed by shop ID.",
-      inputSchema: GetShopActivitySchema.shape,
+      inputSchema: GetShopActivitySchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (params) => {
@@ -45,7 +45,7 @@ export function registerKeelInsightTools(server: McpServer) {
       title: "List Chat Configs",
       description:
         "AI-bot status per shop (pro-until date, plan tier) shown as badges on the Keel Pulse overview table.",
-      inputSchema: ListChatConfigsSchema.shape,
+      inputSchema: ListChatConfigsSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async () => {
@@ -71,7 +71,7 @@ export function registerKeelInsightTools(server: McpServer) {
       title: "Platform Fee Summary",
       description:
         "1.5% platform-fee revenue powering the Platform fees block of Keel Pulse → Revenue: totals, per-day breakdown, recent fees.",
-      inputSchema: PlatformFeeSummarySchema.shape,
+      inputSchema: PlatformFeeSummarySchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (params) => {
@@ -104,7 +104,7 @@ export function registerKeelInsightTools(server: McpServer) {
     {
       title: "Platform Usage Stats",
       description: "Platform-wide usage stats powering the Keel Pulse usage tab.",
-      inputSchema: PlatformUsageStatsSchema.shape,
+      inputSchema: PlatformUsageStatsSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async () => {
@@ -124,7 +124,7 @@ export function registerKeelInsightTools(server: McpServer) {
       title: "List Feedback",
       description:
         "Shop-owner feedback powering Keel Content → Docs feedback: {summary[], comments[]} across assistant + doc votes.",
-      inputSchema: ListFeedbackSchema.shape,
+      inputSchema: ListFeedbackSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async () => {
@@ -148,7 +148,7 @@ export function registerKeelInsightTools(server: McpServer) {
       title: "Announcement Dismissal Counts",
       description:
         "How many shop owners dismissed each announcement. Omit IDs to count all announcements.",
-      inputSchema: DismissalCountsSchema.shape,
+      inputSchema: DismissalCountsSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (params) => {

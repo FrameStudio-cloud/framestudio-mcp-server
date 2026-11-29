@@ -132,7 +132,7 @@ export function registerJobTools(server: McpServer) {
     {
       title: "List Jobs",
       description: `List assignment briefs with their status, assignee and criteria progress. Drafts are excluded unless includeDrafts is set. Use framestudio_get_job for the full brief and thread.`,
-      inputSchema: ListJobsSchema.shape,
+      inputSchema: ListJobsSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -185,7 +185,7 @@ export function registerJobTools(server: McpServer) {
     {
       title: "Get Job",
       description: `One brief in full: summary, details, how-to instructions, criteria, thread comments, status, assignee, and which moves are legal next. Accepts a uuid or a JB-0007 reference.`,
-      inputSchema: GetJobSchema.shape,
+      inputSchema: GetJobSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -232,7 +232,7 @@ export function registerJobTools(server: McpServer) {
     {
       title: "Create Job",
       description: `Write a brief and hand it to someone. Provide title plus whatever of summary, details (the what), instructions (the how, including what NOT to do) and criteria you have. With an assignee the job is published as 'assigned'; without one it stays a draft only the owner can see. No notification is sent - tell the person out of band.`,
-      inputSchema: CreateJobSchema.shape,
+      inputSchema: CreateJobSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (params) => {
@@ -287,7 +287,7 @@ export function registerJobTools(server: McpServer) {
     {
       title: "Update Job",
       description: `Edit a brief's fields. Only pass what changes. Editing a brief that was already accepted bumps briefVersion, which the assignee sees as a "re-read before continuing" banner - that is intended, not an error.`,
-      inputSchema: UpdateJobSchema.shape,
+      inputSchema: UpdateJobSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -342,7 +342,7 @@ export function registerJobTools(server: McpServer) {
     {
       title: "Assign Job",
       description: `Hand a brief to a person, or unassign with null. Reassigning resets an open job to 'assigned' and clears seen/accepted/started/delivered stamps - the database does that, so a card never claims the new person read a brief they never opened. It also writes a decision comment to the thread.`,
-      inputSchema: AssignJobSchema.shape,
+      inputSchema: AssignJobSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -392,7 +392,7 @@ export function registerJobTools(server: McpServer) {
     {
       title: "Change Job Status",
       description: `Move a job along its lifecycle. Only legal moves are accepted; the error lists what is legal from here. This tool acts as the owner (reviewer), so approve / request changes / cancel are available here.`,
-      inputSchema: ChangeJobStatusSchema.shape,
+      inputSchema: ChangeJobStatusSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -456,7 +456,7 @@ export function registerJobTools(server: McpServer) {
     {
       title: "Comment On Job",
       description: `Write to a job thread. kind='question' when blocked, 'decision' when the brief has changed and the assignee must know, 'note' otherwise. The thread is the record: a decision that only exists in chat did not happen.`,
-      inputSchema: AddJobCommentSchema.shape,
+      inputSchema: AddJobCommentSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (params) => {
@@ -491,7 +491,7 @@ export function registerJobTools(server: McpServer) {
     {
       title: "Update Job Criteria",
       description: `Add, tick, untick or remove acceptance criteria. Ticking is progress, not a rewrite: it never bumps briefVersion. Match an item by id, or by text if the id is unknown.`,
-      inputSchema: UpdateJobCriteriaSchema.shape,
+      inputSchema: UpdateJobCriteriaSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {

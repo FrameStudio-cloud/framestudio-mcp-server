@@ -22,7 +22,7 @@ export function registerFinanceTools(server: McpServer) {
       title: "List Income",
       description:
         "List income records. Filters: clientName (partial), serviceType, dateFrom/dateTo (ISO).",
-      inputSchema: ListIncomeSchema.shape,
+      inputSchema: ListIncomeSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -48,7 +48,7 @@ export function registerFinanceTools(server: McpServer) {
     {
       title: "Create Income",
       description: "Record a new income payment received.",
-      inputSchema: CreateIncomeSchema.shape,
+      inputSchema: CreateIncomeSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (params) => {
@@ -67,7 +67,7 @@ export function registerFinanceTools(server: McpServer) {
     {
       title: "Update Income",
       description: "Fix a typo on an income record. Only pass fields you want to change.",
-      inputSchema: UpdateIncomeSchema.shape,
+      inputSchema: UpdateIncomeSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -89,7 +89,7 @@ export function registerFinanceTools(server: McpServer) {
       title: "List Expenses",
       description:
         "List expenses. Filters: category, dateFrom/dateTo (ISO), search on description.",
-      inputSchema: ListExpensesSchema.shape,
+      inputSchema: ListExpensesSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -113,7 +113,7 @@ export function registerFinanceTools(server: McpServer) {
     {
       title: "Create Expense",
       description: "Record a new business expense.",
-      inputSchema: CreateExpenseSchema.shape,
+      inputSchema: CreateExpenseSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (params) => {
@@ -132,7 +132,7 @@ export function registerFinanceTools(server: McpServer) {
     {
       title: "Update Expense",
       description: "Fix a typo on an expense record. Only pass fields you want to change.",
-      inputSchema: UpdateExpenseSchema.shape,
+      inputSchema: UpdateExpenseSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -154,7 +154,7 @@ export function registerFinanceTools(server: McpServer) {
       title: "List Invoices",
       description:
         "List invoices. Filters: status, clientName (partial), overdueOnly (past due + unpaid).",
-      inputSchema: ListInvoicesSchema.shape,
+      inputSchema: ListInvoicesSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -181,7 +181,7 @@ export function registerFinanceTools(server: McpServer) {
     {
       title: "Get Invoice",
       description: "Get a single invoice by ID with all fields.",
-      inputSchema: GetInvoiceSchema.shape,
+      inputSchema: GetInvoiceSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -199,7 +199,7 @@ export function registerFinanceTools(server: McpServer) {
     {
       title: "Create Invoice",
       description: "Create a new invoice.",
-      inputSchema: CreateInvoiceSchema.shape,
+      inputSchema: CreateInvoiceSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (params) => {
@@ -218,7 +218,7 @@ export function registerFinanceTools(server: McpServer) {
     {
       title: "Update Invoice",
       description: "Update invoice status or mark as paid.",
-      inputSchema: UpdateInvoiceSchema.shape,
+      inputSchema: UpdateInvoiceSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {

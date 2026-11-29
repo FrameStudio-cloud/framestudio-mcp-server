@@ -18,7 +18,7 @@ export function registerKeelTools(server: McpServer) {
     {
       title: "List Keel Shops",
       description: "List all Keel POS shops with status, plan, and subscription info.",
-      inputSchema: ListKeelShopsSchema.shape,
+      inputSchema: ListKeelShopsSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (params) => {
@@ -40,7 +40,7 @@ export function registerKeelTools(server: McpServer) {
       title: "Renew Shop Subscription",
       description:
         "Extend a shop's subscription by N days. Opt-in recordPayment also logs a subscription payment (dashboard parity: the UI records one on every renew).",
-      inputSchema: RenewShopSchema.shape,
+      inputSchema: RenewShopSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     async (params) => {
@@ -104,7 +104,7 @@ export function registerKeelTools(server: McpServer) {
     {
       title: "Lock Shop",
       description: "Lock a shop (set locked_at timestamp).",
-      inputSchema: LockShopSchema.shape,
+      inputSchema: LockShopSchema,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     },
     async (params) => {
@@ -139,7 +139,7 @@ export function registerKeelTools(server: McpServer) {
     {
       title: "Set Shop Plan",
       description: "Change a shop's subscription plan (free/starter/beta/pro).",
-      inputSchema: SetShopPlanSchema.shape,
+      inputSchema: SetShopPlanSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (params) => {

@@ -15,7 +15,7 @@ export function registerFocusTools(server: McpServer) {
     {
       title: "List Focus Items",
       description: `List focus board tasks (kanban). Filter by status (todo/in_progress/done), priority (high/medium/low), or project.`,
-      inputSchema: ListFocusItemsSchema.shape,
+      inputSchema: ListFocusItemsSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -38,7 +38,7 @@ export function registerFocusTools(server: McpServer) {
     {
       title: "Create Focus Item",
       description: "Add a new task to the focus board.",
-      inputSchema: CreateFocusItemSchema.shape,
+      inputSchema: CreateFocusItemSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (params) => {
@@ -65,7 +65,7 @@ export function registerFocusTools(server: McpServer) {
     {
       title: "Update Focus Item",
       description: "Update a focus board task. Only pass fields you want to change.",
-      inputSchema: UpdateFocusItemSchema.shape,
+      inputSchema: UpdateFocusItemSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -90,7 +90,7 @@ export function registerFocusTools(server: McpServer) {
     {
       title: "Delete Focus Item",
       description: "Delete a focus board task.",
-      inputSchema: DeleteFocusItemSchema.shape,
+      inputSchema: DeleteFocusItemSchema,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -108,7 +108,7 @@ export function registerFocusTools(server: McpServer) {
     {
       title: "Change Focus Status",
       description: "Move a focus item to a different kanban column (todo/in_progress/done).",
-      inputSchema: ChangeFocusStatusSchema.shape,
+      inputSchema: ChangeFocusStatusSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {

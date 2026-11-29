@@ -25,6 +25,7 @@ import { registerKeelInsightTools } from "./tools/keel_insights.js";
 import { registerJobTools } from "./tools/jobs.js";
 import { registerTeamTools } from "./tools/team.js";
 import { registerStudioTools } from "./tools/studio.js";
+import { registerPricingTools } from "./tools/pricing.js";
 
 const server = new McpServer({
   name: "framestudio-mcp-server",
@@ -54,6 +55,7 @@ registerKeelInsightTools(server);
 registerJobTools(server);
 registerTeamTools(server);
 registerStudioTools(server);
+registerPricingTools(server);
 
 // Start via stdio
 async function main() {

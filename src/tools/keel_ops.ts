@@ -17,7 +17,7 @@ export function registerKeelOpsTools(server: McpServer) {
       title: "List Keel Activity",
       description:
         "List the Keel admin activity feed (renewals, payments, locks, expiries). Filters: action, shop name.",
-      inputSchema: ListKeelActivitySchema.shape,
+      inputSchema: ListKeelActivitySchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (params) => {
@@ -44,7 +44,7 @@ export function registerKeelOpsTools(server: McpServer) {
       title: "List Subscription Payments",
       description:
         "List Keel subscription payments (shop, amount, plan, months, method). Filters: shopName, plan.",
-      inputSchema: ListSubscriptionPaymentsSchema.shape,
+      inputSchema: ListSubscriptionPaymentsSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (params) => {
@@ -71,7 +71,7 @@ export function registerKeelOpsTools(server: McpServer) {
       title: "Record Subscription Payment",
       description:
         "Record a manual subscription payment (cash/bank/M-Pesa received outside the auto-renew flow).",
-      inputSchema: RecordSubscriptionPaymentSchema.shape,
+      inputSchema: RecordSubscriptionPaymentSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     async (params) => {
@@ -101,7 +101,7 @@ export function registerKeelOpsTools(server: McpServer) {
     {
       title: "Unlock Shop",
       description: "Unlock a locked shop (clears locked_at, logs an admin activity entry).",
-      inputSchema: UnlockShopSchema.shape,
+      inputSchema: UnlockShopSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (params) => {
@@ -137,7 +137,7 @@ export function registerKeelOpsTools(server: McpServer) {
       title: "List Feature Visibility",
       description:
         "List Keel per-feature visibility flags (key, onPricing, onNav, locked, lockedReason) that drive the pricing page and sidebar.",
-      inputSchema: ListFeatureVisibilitySchema.shape,
+      inputSchema: ListFeatureVisibilitySchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async () => {
@@ -156,7 +156,7 @@ export function registerKeelOpsTools(server: McpServer) {
       title: "Update Feature Visibility",
       description:
         "Show/hide/lock a Keel feature (pricing page + sidebar) without a code change. Note: turning ON something the Keel app withholds won't surface it — this can only remove more.",
-      inputSchema: UpdateFeatureVisibilitySchema.shape,
+      inputSchema: UpdateFeatureVisibilitySchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     async (params) => {

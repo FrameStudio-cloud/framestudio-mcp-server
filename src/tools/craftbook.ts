@@ -21,7 +21,7 @@ export function registerCraftbookTools(server: McpServer) {
       title: "List Craftbook Entries",
       description:
         "List personal business-notebook entries. Filters: search on title, tag, pinned.",
-      inputSchema: ListCraftEntriesSchema.shape,
+      inputSchema: ListCraftEntriesSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -44,7 +44,7 @@ export function registerCraftbookTools(server: McpServer) {
     {
       title: "Get Craftbook Entry",
       description: "Get a single notebook entry by ID with full markdown content.",
-      inputSchema: GetCraftEntrySchema.shape,
+      inputSchema: GetCraftEntrySchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -63,7 +63,7 @@ export function registerCraftbookTools(server: McpServer) {
       title: "Create Craftbook Entry",
       description:
         "Write a notebook entry (markdown). Title auto-derived from the first line if omitted, mirroring the dashboard autosave.",
-      inputSchema: CreateCraftEntrySchema.shape,
+      inputSchema: CreateCraftEntrySchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (params) => {
@@ -90,7 +90,7 @@ export function registerCraftbookTools(server: McpServer) {
       title: "Update Craftbook Entry",
       description:
         "Edit a notebook entry — content, title, tags, or pin/unpin via pinned. Only pass fields you want to change.",
-      inputSchema: UpdateCraftEntrySchema.shape,
+      inputSchema: UpdateCraftEntrySchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {

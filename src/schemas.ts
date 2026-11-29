@@ -357,6 +357,10 @@ export const ListPortfolioSchema = z
       .enum(["Websites", "Bots", "Dashboards"])
       .optional()
       .describe("Filter by category"),
+    kind: z
+      .enum(["project", "design"])
+      .optional()
+      .describe("Filter by shelf: 'project' = whole build, 'design' = one section of a site"),
     site: z
       .enum(["all", "framestudio", "keel"])
       .optional()
@@ -386,6 +390,16 @@ export const CreatePortfolioSchema = z
     site: z.enum(["all", "framestudio", "keel"]).default("all"),
     published: z.boolean().default(false),
     coverPalette: z.number().int().min(0).max(5).default(0).describe("Gradient palette index 0-5"),
+    kind: z
+      .enum(["project", "design"])
+      .default("project")
+      .describe(
+        "Which shelf: 'project' = a whole build (work grid, /portfolio/<slug>), 'design' = one section of a site (design shelf, /portfolio/designs/<slug>)"
+      ),
+    coverFit: z
+      .enum(["cover", "contain"])
+      .default("cover")
+      .describe("How the first screenshot fills its card. Use 'contain' for tall or very wide captures"),
     sortOrder: z.number().int().min(0).default(0),
     screenshots: z
       .array(
@@ -439,6 +453,14 @@ export const UpdatePortfolioSchema = z
     site: z.enum(["all", "framestudio", "keel"]).optional(),
     published: z.boolean().optional(),
     coverPalette: z.number().int().min(0).max(5).optional(),
+    kind: z
+      .enum(["project", "design"])
+      .optional()
+      .describe("Which shelf: 'project' = whole build, 'design' = one section of a site"),
+    coverFit: z
+      .enum(["cover", "contain"])
+      .optional()
+      .describe("How the first screenshot fills its card"),
     sortOrder: z.number().int().min(0).optional(),
     screenshots: z
       .array(
@@ -876,11 +898,11 @@ export const ListJobsSchema = z.object({
   includeDrafts: z.boolean().optional().describe("Drafts are owner-only and excluded by default"),
   limit: LimitSchema,
   offset: OffsetSchema,
-});
+}).strict();
 
 export const GetJobSchema = z.object({
   job: z.string().min(1).describe("Job UUID, or a reference like JB-0007"),
-});
+}).strict();
 
 export const CreateJobSchema = z.object({
   title: z.string().min(1).describe("The task in one line"),
@@ -894,7 +916,7 @@ export const CreateJobSchema = z.object({
   assignee: z.string().optional().describe("Email or name. Omit to leave it a draft"),
   clientId: z.string().optional().describe("Client UUID, if this is client work"),
   status: JobStatusSchema.optional().describe("Defaults to assigned when there is an assignee, else draft"),
-});
+}).strict();
 
 export const UpdateJobSchema = z.object({
   job: z.string().min(1).describe("Job UUID or JB-0007"),
@@ -907,7 +929,7 @@ export const UpdateJobSchema = z.object({
   dueDate: z.string().nullable().optional().describe("YYYY-MM-DD, or null to clear"),
   estimateHours: z.number().min(0).nullable().optional(),
   clientId: z.string().nullable().optional(),
-});
+}).strict();
 
 export const AssignJobSchema = z.object({
   job: z.string().min(1).describe("Job UUID or JB-0007"),
@@ -915,19 +937,19 @@ export const AssignJobSchema = z.object({
     .string()
     .nullable()
     .describe("Email or name, or null to unassign. Reassigning resets an open job to 'assigned'"),
-});
+}).strict();
 
 export const ChangeJobStatusSchema = z.object({
   job: z.string().min(1).describe("Job UUID or JB-0007"),
   status: JobStatusSchema.describe("Target status; only legal moves are offered"),
   note: z.string().optional().describe("Optional comment written to the thread in the same breath"),
-});
+}).strict();
 
 export const AddJobCommentSchema = z.object({
   job: z.string().min(1).describe("Job UUID or JB-0007"),
   body: z.string().min(1),
   kind: z.enum(["note", "question", "decision"]).default("note").describe("A decision changes the brief"),
-});
+}).strict();
 
 export const UpdateJobCriteriaSchema = z.object({
   job: z.string().min(1).describe("Job UUID or JB-0007"),
@@ -935,34 +957,34 @@ export const UpdateJobCriteriaSchema = z.object({
   text: z.string().optional().describe("Criterion text (for add, or to find one by text)"),
   id: z.string().optional().describe("Criterion id, the safer way to find one"),
   items: z.array(z.string().min(1)).optional().describe("Full list of texts, for action=replace"),
-});
+}).strict();
 
 // ── Team access ──────────────────────────────────────────────────────────────
 
-export const ListTeamSchema = z.object({});
+export const ListTeamSchema = z.object({}).strict();
 
-export const ListRolesSchema = z.object({});
+export const ListRolesSchema = z.object({}).strict();
 
 export const GrantCapabilitiesSchema = z.object({
   member: z.string().min(1).describe("Member email or name"),
   grant: z.array(z.string().min(1)).optional().describe('Capabilities to add, e.g. ["jobs:assigned"]'),
   revoke: z.array(z.string().min(1)).optional().describe("Capabilities to remove for this person only"),
-});
+}).strict();
 
 export const SetMemberRoleSchema = z.object({
   member: z.string().min(1).describe("Member email or name"),
   role: z.string().min(1).describe("Role name, e.g. Developer, Manager, Writer"),
-});
+}).strict();
 
 export const SetMemberStatusSchema = z.object({
   member: z.string().min(1).describe("Member email or name"),
   status: z.enum(["active", "suspended", "invited"]).describe("suspended denies every read and write immediately"),
-});
+}).strict();
 
 export const CheckJobAccessSchema = z.object({
   member: z.string().min(1).describe("Member email or name"),
   job: z.string().min(1).describe("Job UUID or JB-0007"),
-});
+}).strict();
 
 // ── Studio (the studio's own record) ─────────────────────────────────────────
 
@@ -970,11 +992,11 @@ export const ListStudioDocsSchema = z.object({
   search: z.string().optional().describe("Partial match on title, summary or body"),
   limit: LimitSchema,
   offset: OffsetSchema,
-});
+}).strict();
 
 export const GetStudioDocSchema = z.object({
   doc: z.string().min(1).describe("Document slug or UUID"),
-});
+}).strict();
 
 export const CreateStudioDocSchema = z.object({
   title: z.string().min(1).describe("Document title, e.g. Terms of service"),
@@ -982,7 +1004,7 @@ export const CreateStudioDocSchema = z.object({
   body: z.string().optional().describe("Markdown body. This is the document itself"),
   slug: z.string().optional().describe("URL-friendly key; generated from the title when omitted"),
   sortOrder: z.number().int().optional().describe("Position in the list; lower comes first"),
-});
+}).strict();
 
 export const UpdateStudioDocSchema = z.object({
   doc: z.string().min(1).describe("Document slug or UUID"),
@@ -991,15 +1013,15 @@ export const UpdateStudioDocSchema = z.object({
   body: z.string().optional(),
   slug: z.string().optional(),
   sortOrder: z.number().int().optional(),
-});
+}).strict();
 
 export const DeleteStudioDocSchema = z.object({
   doc: z.string().min(1).describe("Document slug or UUID"),
-});
+}).strict();
 
 export const ListStudioAssetsSchema = z.object({
   kind: z.string().optional().describe("Filter by kind, e.g. logo, wordmark, mark"),
-});
+}).strict();
 
 export const CreateStudioAssetSchema = z.object({
   name: z.string().min(1).describe("Asset name, e.g. FrameStudio logo"),
@@ -1013,9 +1035,9 @@ export const CreateStudioAssetSchema = z.object({
   externalUrl: z.string().optional().describe("Where the asset already lives, if not in the bucket"),
   description: z.string().optional(),
   sortOrder: z.number().int().optional(),
-});
+}).strict();
 
-export const ListStudioLinksSchema = z.object({});
+export const ListStudioLinksSchema = z.object({}).strict();
 
 export const CreateStudioLinkSchema = z.object({
   label: z.string().min(1).describe("What the link is"),
@@ -1024,7 +1046,7 @@ export const CreateStudioLinkSchema = z.object({
   kind: z.string().optional().describe("internal | client | social | external (default internal)"),
   icon: z.string().optional().describe("Icon key used by the page (default site)"),
   sortOrder: z.number().int().optional(),
-});
+}).strict();
 
 // ── Studio Library (the shelf of finds) ──────────────────────────────────────
 //
@@ -1062,7 +1084,7 @@ export const ListStudioLibrarySchema = z.object({
   search: z.string().optional().describe("Partial match on title, summary, note or URL"),
   limit: LimitSchema,
   offset: OffsetSchema,
-});
+}).strict();
 
 export const CreateStudioLibraryEntrySchema = z.object({
   title: z.string().min(1).describe("What it is called, e.g. Sileo"),
@@ -1087,7 +1109,7 @@ export const CreateStudioLibraryEntrySchema = z.object({
     .describe(
       "Insert even when the same URL or the same title is already on the shelf. Off by default, because a second card for one find is usually a mistake"
     ),
-});
+}).strict();
 
 export const UpdateStudioLibraryEntrySchema = z.object({
   entry: z.string().min(1).describe("Entry UUID, or its exact title"),
@@ -1098,4 +1120,194 @@ export const UpdateStudioLibraryEntrySchema = z.object({
   summary: z.string().optional(),
   note: z.string().optional(),
   tags: LibraryTagsSchema,
-});
+}).strict();
+
+// ── Pricing (the public price list) ──────────────────────────────────────────
+//
+// Mirrors src/lib/pricing.js in the dashboard. The modes, the periods and the
+// figure shapes are `check` constraints on `pricing_items`, so a tool that
+// invents a fifth mode gets a constraint error instead of a card the website
+// cannot render.
+//
+// Two states matter and neither is a column:
+//   `included = false`  → a draft, left out of the published list entirely
+//   `updated_at > published_at` → saved, but the website still has the old list
+// `list_pricing` computes both and reports them as `state`.
+
+export const PRICE_MODE_VALUES = ["fixed", "from", "range", "custom"] as const;
+export const PRICE_PERIOD_VALUES = [
+  "project",
+  "month",
+  "year",
+  "day",
+  "each",
+  "none",
+] as const;
+
+/** Features as an array, or one per line — both mean the same card. */
+const PricingFeaturesSchema = z
+  .union([z.array(z.string()), z.string()])
+  .optional()
+  .describe(
+    'What the figure buys, one per line: ["Up to five pages","Basic SEO"] or "Up to five pages\nBasic SEO". Trimmed, blanks dropped, capped at 16'
+  );
+
+export const ListPricingSchema = z
+  .object({
+    category: z
+      .string()
+      .optional()
+      .describe("Only this list, e.g. Websites, Bots, Integrations, Maintenance"),
+    included: z
+      .boolean()
+      .optional()
+      .describe("true = in the price list, false = draft. Omit for both"),
+    state: z
+      .enum(["live", "changed", "draft"])
+      .optional()
+      .describe(
+        "live = the website has this figure, changed = saved but not published, draft = not in the price list at all"
+      ),
+    search: z
+      .string()
+      .optional()
+      .describe("Partial match on name, summary, category, badge or a feature"),
+    limit: LimitSchema,
+    offset: OffsetSchema,
+  })
+  .strict();
+
+export const GetPricingItemSchema = z
+  .object({
+    item: z.string().min(1).describe("Item UUID, or its exact name, e.g. Business"),
+  })
+  .strict();
+
+export const CreatePricingItemSchema = z
+  .object({
+    category: z
+      .string()
+      .min(1)
+      .max(60)
+      .describe("Which list it belongs to, e.g. Websites, Bots, AI products"),
+    name: z
+      .string()
+      .min(1)
+      .max(80)
+      .describe("The line the website prints, e.g. Business"),
+    summary: z
+      .string()
+      .max(400)
+      .optional()
+      .describe("One line for someone deciding whether to read the features"),
+    priceMode: z
+      .enum(PRICE_MODE_VALUES)
+      .default("fixed")
+      .describe(
+        "fixed | from | range | custom. `custom` carries no figure at all and prints Let's talk"
+      ),
+    amount: z
+      .number()
+      .min(0)
+      .optional()
+      .describe(
+        "The figure in KES. Required unless priceMode is custom; omitted for a range"
+      ),
+    amountMax: z
+      .number()
+      .min(0)
+      .optional()
+      .describe("The ceiling. Only for priceMode `range`, and at least `amount`"),
+    period: z
+      .enum(PRICE_PERIOD_VALUES)
+      .default("project")
+      .describe(
+        "What the figure buys: project | month | year | day | each | none"
+      ),
+    priceNote: z
+      .string()
+      .max(200)
+      .optional()
+      .describe("Small print beside the figure, e.g. 50% deposit to start"),
+    features: PricingFeaturesSchema,
+    badge: z
+      .string()
+      .max(40)
+      .optional()
+      .describe("Ribbon above the card, e.g. Most popular"),
+    ctaLabel: z
+      .string()
+      .max(40)
+      .optional()
+      .describe("Button text; defaults to Get started"),
+    featured: z
+      .boolean()
+      .optional()
+      .describe("Highlight the card. One per list reads best"),
+    included: z
+      .boolean()
+      .optional()
+      .describe(
+        "Default true. false keeps the card out of the published list entirely - a draft"
+      ),
+    sortOrder: z
+      .number()
+      .int()
+      .optional()
+      .describe(
+        "Position, lower first. A section's place follows the lowest card in it; omitted puts it last"
+      ),
+    internalNote: z
+      .string()
+      .optional()
+      .describe("Why this number is this number. Never published"),
+  })
+  .strict();
+
+export const UpdatePricingItemSchema = z
+  .object({
+    item: z.string().min(1).describe("Item UUID, or its exact name"),
+    category: z.string().min(1).max(60).optional(),
+    name: z.string().min(1).max(80).optional(),
+    summary: z.string().max(400).optional(),
+    priceMode: z
+      .enum(PRICE_MODE_VALUES)
+      .optional()
+      .describe("Switching to `custom` clears the figures for you"),
+    amount: z
+      .number()
+      .min(0)
+      .nullable()
+      .optional()
+      .describe("New figure in KES. Pass null to clear it"),
+    amountMax: z
+      .number()
+      .min(0)
+      .nullable()
+      .optional()
+      .describe("New ceiling, for priceMode range"),
+    period: z.enum(PRICE_PERIOD_VALUES).optional(),
+    priceNote: z.string().max(200).optional(),
+    features: PricingFeaturesSchema,
+    badge: z.string().max(40).optional(),
+    ctaLabel: z.string().max(40).optional(),
+    featured: z.boolean().optional(),
+    included: z
+      .boolean()
+      .optional()
+      .describe("false moves the card to Draft; publishing stops including it"),
+    sortOrder: z.number().int().optional(),
+    internalNote: z.string().optional(),
+  })
+  .strict();
+
+export const DeletePricingItemSchema = z
+  .object({
+    item: z.string().min(1).describe("Item UUID, or its exact name"),
+  })
+  .strict();
+
+export const PublishPricingSchema = z.object({}).strict();
+
+export const GetPublishedPricingSchema = z.object({}).strict();
+

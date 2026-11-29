@@ -30,7 +30,7 @@ export function registerDiagramTools(server: McpServer) {
     {
       title: "List Schema Diagrams",
       description: "List saved database/flow diagrams (metadata + structure). Filter by diagram type.",
-      inputSchema: ListDiagramsSchema.shape,
+      inputSchema: ListDiagramsSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -51,7 +51,7 @@ export function registerDiagramTools(server: McpServer) {
     {
       title: "Get Schema Diagram",
       description: "Get a single diagram by its natural key (diagramId, e.g. framestudio-db) with full tables + relationships.",
-      inputSchema: GetDiagramSchema.shape,
+      inputSchema: GetDiagramSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
@@ -75,7 +75,7 @@ export function registerDiagramTools(server: McpServer) {
       title: "Upsert Schema Diagram",
       description:
         "Create or overwrite a diagram by its natural key (diagramId). Mirrors the dashboard's upsertDiagram — updates the existing row if the diagramId is already saved.",
-      inputSchema: UpsertDiagramSchema.shape,
+      inputSchema: UpsertDiagramSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {

@@ -12,7 +12,7 @@ export function registerAnalyticsTools(server: McpServer) {
       title: "Dashboard Summary",
       description:
         "One-call business snapshot: totalRevenue, totalOutstanding (derived from invoices; partial = amount minus client's recorded income, floored at 0), counts (clients/invoices/tasks/shops/links), outstandingInvoices[], best/worst month. Mirrors the dashboard's allTimeStats + money-truth helpers.",
-      inputSchema: DashboardSummarySchema.shape,
+      inputSchema: DashboardSummarySchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async () => {
