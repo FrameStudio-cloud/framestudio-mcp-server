@@ -391,7 +391,9 @@ export function registerReadTools(server: McpServer) {
 
         // Two filters that are not columns but shapes of a query.
         if (params.overdue && kindName === "invoice") {
-          query = query.lt("due", localDateISO()).not("status", "in", "(paid,cancelled)");
+          // Only money that was actually asked for can be overdue: a draft was
+          // never sent, so nothing is owed on it.
+          query = query.lt("due", localDateISO()).in("status", ["sent", "partial", "overdue"]);
         }
         if (params.overdue && kindName === "job") {
           query = query.lt("due_date", localDateISO()).not("status", "in", '("approved","cancelled")');

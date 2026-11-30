@@ -66,6 +66,11 @@ const json = (t) => JSON.parse(t);
   const rows = json((await call("framestudio_find", { type: "invoice" })).text);
   const ok = rows.every((r) => /^FS-INV-\d{4}$/.test(r.ref) && typeof r.balanceDue === "number");
   check("find invoice adds ref + balanceDue", ok, rows.map((r) => `${r.ref}:${r.balanceDue}`).join(" "));
+
+  // A draft was never sent, so it cannot be overdue money.
+  const overdue = json((await call("framestudio_find", { type: "invoice", overdue: true })).text);
+  check("overdue excludes drafts", overdue.every((r) => r.status !== "draft"),
+    overdue.map((r) => `${r.ref}:${r.status}`).join(" ") || "none");
 }
 
 // 3. Filters that cannot be honoured are refused by name, not ignored
