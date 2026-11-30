@@ -93,15 +93,21 @@ Do not bypass the wrapper, and do not add a second `registerTool` path.
 `getActorClient()` (`src/supabase.ts`) is the only client a write to a guarded
 table may use. `jobs_guard()`, `enforce_publish_cap()` and `publish_pricing()`
 read `auth.uid()`; with the service credential that is NULL and they refuse —
-correctly. Two ways to become a person, preferred first:
+correctly. Three ways to become a person, best first:
 
-1. `FS_MCP_EMAIL` + `FS_MCP_PASSWORD` — signs in through GoTrue with the anon
-   key, exactly like the dashboard. No shared secret, real attribution.
-2. `SUPABASE_JWT_SECRET` / `SUPABASE_OWNER_JWT` — the previous minted-token path,
+0. `~/.secrets/framestudio-mcp.json` (or `FS_MCP_SESSION_FILE`) — what
+   `fs-mcp login` writes: an access token plus a refresh token for **the person
+   who consented**. This is the only path where two humans using the MCP are two
+   humans, so RLS and attribution follow them.
+1. `FS_MCP_EMAIL` + `FS_MCP_PASSWORD` — the service/automation account. Signs in
+   through GoTrue with the anon key. No shared secret, but one identity for
+   everyone who runs this server.
+2. `SUPABASE_JWT_SECRET` / `SUPABASE_OWNER_JWT` — the old minted-token path,
    kept as a fallback because it holds a secret that can mint any user.
 
-With neither, guarded writes refuse with a message naming the fix. That is the
+With none, guarded writes refuse with a message naming the fix. That is the
 correct behaviour; do not "fix" it by writing as `service_role`.
+
 
 `framestudio_update_invoice` refuses `status: paid`. Money is a payment, not a
 field: `framestudio_record_invoice_payment` runs the dashboard's own

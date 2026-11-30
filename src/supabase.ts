@@ -1,6 +1,6 @@
 import { createClient, SupabaseClient } from "@supabase/supabase-js";
 import { createHmac } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { AUTH_USER_ID } from "./utils.js";
@@ -158,26 +158,107 @@ function jwtExpiry(token: string): number | null {
   }
 }
 
+// ── Per-person sessions ─────────────────────────────────────────────────────
+//
+// `fs-mcp login` (see docs/mcp-v2-plan.md §5.6) ends with a GoTrue session for
+// the person who consented in the browser. It is written here, and this server
+// simply uses it: the access token goes to PostgREST, the refresh token keeps it
+// alive. Same mechanism as the email/password branch, different bootstrap — and
+// the person is real, so RLS, jobs_guard() and attribution follow them.
+
+type SessionFile = {
+  email?: string;
+  access_token: string;
+  refresh_token?: string;
+  expires_at?: number;
+};
+
+function sessionFilePath(): string | null {
+  const explicit = optionalEnv("FS_MCP_SESSION_FILE");
+  if (explicit) return explicit;
+  const fallback = join(homedir(), ".secrets", "framestudio-mcp.json");
+  return existsSync(fallback) ? fallback : null;
+}
+
+function readSessionFile(path: string): SessionFile | null {
+  try {
+    const parsed = JSON.parse(readFileSync(path, "utf8")) as SessionFile;
+    return parsed?.access_token ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Persist refreshed tokens, or the file goes stale an hour after login. */
+function writeSessionFile(path: string, session: SessionFile): void {
+  try {
+    writeFileSync(path, JSON.stringify(session, null, 2), { mode: 0o600 });
+  } catch (error) {
+    console.error(`[framestudio-mcp] could not update ${path}: ${String(error)}`);
+  }
+}
+
+/** Shared tail for every identity path: build the client, preflight, cache. */
+async function adoptSession(
+  url: string,
+  anonKey: string,
+  accessToken: string,
+  expiresAt: number,
+  who: string,
+  sub: string
+): Promise<SupabaseClient> {
+  const client = createClient(url, anonKey, {
+    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+    global: { headers: { Authorization: `Bearer ${accessToken}` } },
+  });
+
+  // Two states make every write fail with an opaque database error, and both are
+  // worth naming once at connection instead of once per tool call.
+  const { data: access } = await client.rpc("get_my_access");
+  if (access && typeof access === "object") {
+    const a = access as { status?: string; mustChangePassword?: boolean };
+    if (a.mustChangePassword) {
+      throw new Error(
+        `The MCP account (${who}) is still on its temporary password, so the database ` +
+          `returns no capabilities and refuses every write. Sign in as that account once and set a new password.`
+      );
+    }
+    if (a.status && a.status !== "active") {
+      throw new Error(
+        `The MCP account (${who}) is '${a.status}', so it holds no capabilities. ` +
+          `Reactivate it on /team before writing through the MCP.`
+      );
+    }
+  }
+
+  _actor = { client, exp: expiresAt, who, sub };
+  return client;
+}
+
 /**
  * The client every guarded write must use: a client that *is* a real person, so
  * RLS policies and triggers (`jobs_guard()`, `enforce_publish_cap()`,
  * `publish_pricing()`) see an `auth.uid()` and decide as they do for the UI.
  *
- * Two ways to become that person, in order of preference:
+ * Three ways to become that person, in order of preference:
  *
- *  1. **A real session (FS_MCP_EMAIL + FS_MCP_PASSWORD).** Sign in through GoTrue
- *     with the anon key, exactly as the dashboard does, and send that access
- *     token. No shared secret is held anywhere, writes are attributed to the
- *     account that made them, and the token expires like any other session.
+ *  0. **A session file (`~/.secrets/framestudio-mcp.json`).** What `fs-mcp login`
+ *     produces: an access token plus a refresh token for the person who
+ *     consented. This is the only path where two people using the MCP are
+ *     actually two people, so it wins when present.
+ *
+ *  1. **FS_MCP_EMAIL + FS_MCP_PASSWORD.** Sign in through GoTrue with the anon
+ *     key, exactly as the dashboard does. No shared secret; writes attributed to
+ *     that account. This is the service/automation identity today.
  *
  *  2. **A minted owner token (SUPABASE_JWT_SECRET / SUPABASE_OWNER_JWT).** The
  *     previous behaviour, kept so an existing setup keeps working. It requires
  *     the project's legacy HS256 secret, which can mint *any* user, so it is a
  *     fallback and not the plan — see docs/mcp-v2-plan.md §5.6.
  *
- * With neither configured, this throws a message naming the fix. Silently
- * writing as `service_role` is not an option: a trigger reads `auth.uid()`, and
- * NULL means "no permission", not "the owner".
+ * With none configured, this throws a message naming the fix. Silently writing as
+ * `service_role` is not an option: a trigger reads `auth.uid()`, and NULL means
+ * "no permission", not "the owner".
  */
 export async function getActorClient(): Promise<SupabaseClient> {
   const now = Math.floor(Date.now() / 1000);
@@ -191,6 +272,59 @@ export async function getActorClient(): Promise<SupabaseClient> {
     detectSessionInUrl: false,
   } as const;
 
+  // ── 0. a per-person session file ─────────────────────────────────────────
+  const path = sessionFilePath();
+  const stored = path ? readSessionFile(path) : null;
+  if (path && stored) {
+    const auth = createClient(url, anonKey, { auth: sessionAuth });
+    let session = {
+      access_token: stored.access_token,
+      refresh_token: stored.refresh_token,
+      expires_at: stored.expires_at,
+    };
+
+    const runningOut = !session.expires_at || session.expires_at - 120 < now;
+    if (runningOut && session.refresh_token) {
+      // GoTrue rotates the refresh token on use; if this file is shared between
+      // machines they will log each other out. One file per install.
+      const { data, error } = await auth.auth.refreshSession({
+        refresh_token: session.refresh_token,
+      });
+      if (error || !data.session) {
+        throw new Error(
+          `The saved MCP session (${stored.email ?? "unknown account"}) could not be refreshed: ` +
+            `${error?.message ?? "no session"}. Run \`fs-mcp login\` again to reconnect.`
+        );
+      }
+      session = {
+        access_token: data.session.access_token,
+        refresh_token: data.session.refresh_token,
+        expires_at: data.session.expires_at,
+      };
+      if (path) {
+        writeSessionFile(path, { email: stored.email, ...session });
+      }
+    }
+
+    return adoptSession(
+      url,
+      anonKey,
+      session.access_token,
+      session.expires_at ?? now + 3600,
+      stored.email ?? "saved session",
+      (() => {
+        try {
+          const [, payload] = session.access_token.split(".");
+          const decoded = JSON.parse(Buffer.from(payload, "base64").toString("utf8"));
+          return typeof decoded.sub === "string" ? decoded.sub : AUTH_USER_ID;
+        } catch {
+          return AUTH_USER_ID;
+        }
+      })()
+    );
+  }
+
+  // ── 1. the service/automation account ────────────────────────────────────
   const email = optionalEnv("FS_MCP_EMAIL");
   const password = optionalEnv("FS_MCP_PASSWORD");
 
@@ -203,41 +337,17 @@ export async function getActorClient(): Promise<SupabaseClient> {
           `Check FS_MCP_EMAIL / FS_MCP_PASSWORD, and that the account still exists (a suspended member keeps the login but loses every capability).`
       );
     }
-
-    const token = data.session.access_token;
-    const client = createClient(url, anonKey, {
-      auth: sessionAuth,
-      global: { headers: { Authorization: `Bearer ${token}` } },
-    });
-
-    // Two states make every write fail with an opaque database error, and both
-    // are worth naming once at sign-in instead of once per tool call.
-    const { data: access } = await client.rpc("get_my_access");
-    if (access && typeof access === "object") {
-      const a = access as { status?: string; mustChangePassword?: boolean };
-      if (a.mustChangePassword) {
-        throw new Error(
-          `The MCP account (${email}) is still on its temporary password, so the database ` +
-            `returns no capabilities and refuses every write. Sign in as that account once and set a new password.`
-        );
-      }
-      if (a.status && a.status !== "active") {
-        throw new Error(
-          `The MCP account (${email}) is '${a.status}', so it holds no capabilities. ` +
-            `Reactivate it on /team before writing through the MCP.`
-        );
-      }
-    }
-
-    _actor = {
-      client,
-      exp: data.session.expires_at ?? now + 3600,
-      who: email,
-      sub: data.session.user.id,
-    };
-    return client;
+    return adoptSession(
+      url,
+      anonKey,
+      data.session.access_token,
+      data.session.expires_at ?? now + 3600,
+      email,
+      data.session.user.id
+    );
   }
 
+  // ── 2. a minted token, kept for old setups ───────────────────────────────
   const readyJwt = optionalEnv("SUPABASE_OWNER_JWT");
   const secret = readJwtSecret();
   const token =
@@ -246,21 +356,19 @@ export async function getActorClient(): Promise<SupabaseClient> {
   if (!token) {
     throw new Error(
       "This tool writes a guarded table, so it must act as a real person. " +
-        "Set FS_MCP_EMAIL and FS_MCP_PASSWORD for the account the MCP should act as " +
-        "(invite it on /team, then put both in ~/.secrets and in the opencode MCP config). " +
+        "Run `fs-mcp login` to connect your account, or set FS_MCP_EMAIL and FS_MCP_PASSWORD " +
+        "for a service account (invite it on /team, then put both in ~/.secrets and in the opencode MCP config). " +
         "Reads keep working without them; jobs, publishing and prices do not."
     );
   }
 
-  const client = createClient(url, token, {
-    auth: sessionAuth,
-    global: { headers: { Authorization: `Bearer ${token}` } },
-  });
-  _actor = {
-    client,
-    exp: jwtExpiry(token) ?? now + 300,
-    who: "owner JWT",
-    sub: (() => {
+  return adoptSession(
+    url,
+    anonKey,
+    token,
+    jwtExpiry(token) ?? now + 300,
+    "minted owner token",
+    (() => {
       try {
         const [, payload] = token.split(".");
         const decoded = JSON.parse(Buffer.from(payload, "base64").toString("utf8"));
@@ -268,9 +376,8 @@ export async function getActorClient(): Promise<SupabaseClient> {
       } catch {
         return AUTH_USER_ID;
       }
-    })(),
-  };
-  return client;
+    })()
+  );
 }
 
 /**
@@ -285,7 +392,9 @@ export async function getActorClient(): Promise<SupabaseClient> {
  * guarded writes still refuse, with a message naming the fix.
  */
 export async function getDb(): Promise<SupabaseClient> {
-  if (optionalEnv("FS_MCP_EMAIL") && optionalEnv("FS_MCP_PASSWORD")) {
+  // A person's session wins: it is the only identity that can tell one human
+  // from another, and RLS needs it to.
+  if (sessionFilePath() || (optionalEnv("FS_MCP_EMAIL") && optionalEnv("FS_MCP_PASSWORD"))) {
     return getActorClient();
   }
   return getMainClient();
@@ -293,7 +402,7 @@ export async function getDb(): Promise<SupabaseClient> {
 
 /** Who is acting: the signed-in account's id, for attribution columns. */
 export async function actorId(): Promise<string> {
-  if (optionalEnv("FS_MCP_EMAIL") && optionalEnv("FS_MCP_PASSWORD")) {
+  if (sessionFilePath() || (optionalEnv("FS_MCP_EMAIL") && optionalEnv("FS_MCP_PASSWORD"))) {
     await getActorClient();
   } else if (!_actor) {
     try {

@@ -302,19 +302,62 @@ Two calls (`fs_today` → `fs_get`) replace six to eight.
 
 **Decision: the JWT is the mechanism, but this server must never sign one.**
 
-Today `getOwnerClient()` mints an HS256 token with the project's legacy JWT
-secret. That works, and it is why jobs and pricing respect the database's rules.
-It is also unfixable as a team model:
+Today `getActorClient()` signs in as one account (or mints an HS256 token with
+the project's legacy JWT secret). That works, and it is why jobs and pricing
+respect the database's rules. It is also unfixable as a team model:
 
-- whoever holds the secret can mint **any `sub`**, including the owner's — the
-  secret is owner-everything, held on every machine that runs the MCP;
-- the token is always the owner, so a teammate using the MCP *is* the owner, and
-  the database cannot tell them apart;
-- attribution is broken by construction: `jobs.created_by`, `blogs.author_id`
-  and `portfolio_projects.author_id` all default to `auth.uid()`, so work a
-  teammate does through the MCP is stamped as yours;
-- the secret is a legacy HS256 credential; Supabase is moving to asymmetric
-  signing keys, and hand-rolling tokens ties this server to something on its way out.
+- the credential is shared, so the database cannot tell Lewis from Nathan — every
+  MCP write is "mcp-bot";
+- whoever holds the bot's password holds its capabilities, and the bot needs
+  `*` today because the owner uses the MCP for everything;
+- the minted-token path holds a secret that can mint **any `sub`**.
+
+### What was proven (2026-11-30, `scripts/spike-handoff.mjs`)
+
+The dashboard can hand a CLI a real session for a specific person, with no email
+sent and no password shared:
+
+```
+admin.generateLink({ type: "magiclink", email })     -> hashed_token (56 chars)
+verifyOtp({ token_hash, type: "magiclink" })         -> session, sub = that user
+```
+
+Measured against `kamaunathaniel04@gmail.com`:
+
+| | |
+|---|---|
+| sub | `4b6c2b80…` (Nathan, not the caller) |
+| access token TTL | 60 min, refresh token present |
+| exchange | 304 ms, anon key only |
+| `get_my_access()` as him | `active`, `isOwner: false`, `developer`, **28 capabilities** |
+| reuse of the hash | refused — *"Email link is invalid or has expired"* |
+| admin controls | `signOut(jwt, scope)` only; no per-session revoke |
+
+That last row settles revocation: `scope: "others"` kills every session except
+the one calling it, so a Disconnect button signed in as the user can revoke the
+MCP's session while leaving their browser alone — and it also signs out their
+phone. Precision comes from a heartbeat the MCP honours; the admin call is the
+guarantee.
+
+### The cheaper path, and why it is blocked
+
+Supabase advertises an OAuth 2.1 server on this project
+(`/auth/v1/.well-known/openid-configuration`): `authorization_code` +
+`refresh_token`, PKCE `S256`, `offline_access`, and `token_endpoint_auth_methods`
+including **`none`** — i.e. a public client, which is exactly a CLI.
+
+If it were enabled, the whole custom layer disappears: no `mcp_connections`
+table, no device endpoints, no `/connect` page, no magic-link handshake — the
+CLI does PKCE against a loopback port and Supabase renders login and consent.
+
+It is disabled. Every OAuth endpoint answers
+`{"error_code":"feature_disabled","msg":"OAuth server is disabled"}`, and there
+is no `registration_endpoint`, so clients must be registered in the Supabase
+dashboard rather than through an API.
+
+**So: enable it in Supabase (Auth settings) and this design gets much smaller.
+If it cannot be enabled, the spike above is the fallback, already proven.**
+
 
 ### Three identities, one issuer
 
