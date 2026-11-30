@@ -14,6 +14,37 @@ The tool list is the shape of the old surface collapsed: there is no
 `framestudio_find`, one record is `framestudio_get`, and every domain is one
 tool with an `action`.
 
+## Connecting a machine
+
+The MCP has no login of its own — it borrows a real session, so it acts as a
+person rather than as a shared bot.
+
+```
+fs-mcp login      device flow: prints a URL, opens the browser, you approve
+fs-mcp status     who you are acting as, capabilities, expiry
+fs-mcp logout     forget it here and revoke the connection
+```
+
+**The browser decides who you become**, not the terminal. Approve while signed
+in as Lewis and the MCP is Lewis (`*`); approve as a developer and it is that
+developer, with their 28 capabilities. That is why handing someone the tool is
+safe: they get their own access, never yours.
+
+Prerequisites, each of which fails with a message that names itself: the account
+must be in the workspace, `active`, and on a **permanent** password. The server
+must know where the dashboard lives (`FS_CONNECT_URL`; the endpoints are
+`/api/mcp-connect`).
+
+If `fs-mcp` is not a command, the package is not installed:
+
+```bash
+npm link                                        # this checkout
+npm i -g github:FrameStudio-cloud/framestudio-mcp-server   # a teammate
+```
+
+A linked CLI runs `dist/`, so **rebuild after editing TypeScript** (`pnpm build`)
+or it keeps executing the last build.
+
 ## Pick the tool in this order
 
 1. **`framestudio_today`** — start here for anything situational. Money overdue

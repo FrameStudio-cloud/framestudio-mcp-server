@@ -77,6 +77,28 @@ still strips, even when registered correctly. Both halves are required.
 
 ---
 
+## Connecting a machine (`fs-mcp`)
+
+The MCP has no login of its own: it borrows a real session, so it acts as a
+person rather than as the shared bot.
+
+```bash
+npm link                      # once per checkout, or:
+npm i -g github:FrameStudio-cloud/framestudio-mcp-server   # for a teammate
+
+fs-mcp login                  # device flow: browser URL, one click, done
+fs-mcp status                 # who am I acting as
+fs-mcp logout                 # forget it here and revoke the connection
+```
+
+**The browser decides the identity** — approve while signed in as yourself and
+the MCP is you; approve as a teammate and it is them, capped by their role. The
+handoff is a one-time token for that person: nothing is emailed and no password
+reaches the terminal. `FS_CONNECT_URL` says where the dashboard lives.
+
+A linked CLI always runs `dist/`, so rebuild (`pnpm build`) after editing
+TypeScript. `prepare` already builds on install.
+
 ## The other rule that matters
 
 **A failure must be flagged as a failure.** Handlers return
