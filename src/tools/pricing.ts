@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { getActorClient, getMainClient } from "../supabase.js";
+import { actorId, getActorClient, getDb, type Db } from "../supabase.js";
 import {
   ListPricingSchema,
   GetPricingItemSchema,
@@ -9,7 +9,7 @@ import {
   PublishPricingSchema,
   GetPublishedPricingSchema,
 } from "../schemas.js";
-import { toCamelCase, handleError, AUTH_USER_ID } from "../utils.js";
+import { toCamelCase, handleError } from "../utils.js";
 
 /**
  * Pricing - the price list the website quotes from.
@@ -51,12 +51,12 @@ type Row = Record<string, unknown>;
 type Mode = "fixed" | "from" | "range" | "custom";
 
 async function latestPublishedAt(
-  db: ReturnType<typeof getMainClient>
+  db: Db
 ): Promise<string | null> {
   const { data, error } = await db
     .from("pricing_publications")
     .select("published_at")
-    .eq("workspace_id", AUTH_USER_ID)
+    
     .order("published_at", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -113,8 +113,8 @@ function resolveShape(
   return { amount: low, amountMax: null };
 }
 
-async function loadItem(db: ReturnType<typeof getMainClient>, ref: string): Promise<Row> {
-  const query = db.from("pricing_items").select("*").eq("workspace_id", AUTH_USER_ID);
+async function loadItem(db: Db, ref: string): Promise<Row> {
+  const query = db.from("pricing_items").select("*");
   const { data, error } = UUID_RE.test(ref)
     ? await query.eq("id", ref).maybeSingle()
     : await query.ilike("name", ref).maybeSingle();
@@ -127,11 +127,11 @@ async function loadItem(db: ReturnType<typeof getMainClient>, ref: string): Prom
   return data as Row;
 }
 
-async function nextSortOrder(db: ReturnType<typeof getMainClient>): Promise<number> {
+async function nextSortOrder(db: Db): Promise<number> {
   const { data, error } = await db
     .from("pricing_items")
     .select("sort_order")
-    .eq("workspace_id", AUTH_USER_ID)
+    
     .order("sort_order", { ascending: false })
     .limit(1);
   if (error) throw error;
@@ -164,13 +164,13 @@ export function registerPricingTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const publishedAt = await latestPublishedAt(db);
 
         let query = db
           .from("pricing_items")
           .select("*")
-          .eq("workspace_id", AUTH_USER_ID);
+          ;
 
         if (params.category) query = query.eq("category", params.category);
         if (params.included !== undefined) query = query.eq("included", params.included);
@@ -263,7 +263,7 @@ export function registerPricingTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const row = await loadItem(db, params.item);
         const publishedAt = await latestPublishedAt(db);
         const item = { ...toCamelCase(row), state: stateOf(row, publishedAt) };
@@ -297,17 +297,17 @@ export function registerPricingTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const shape = resolveShape(params.priceMode as Mode, params.amount, params.amountMax);
         const sortOrder = params.sortOrder ?? (await nextSortOrder(db));
 
         const { data, error } = await db
           .from("pricing_items")
           .insert({
-            workspace_id: AUTH_USER_ID,
+  
             // Explicit: the column defaults to auth.uid(), which is NULL behind
             // the secret key, and the table is `not null`.
-            user_id: AUTH_USER_ID,
+
             category: params.category.trim(),
             name: params.name.trim(),
             summary: params.summary ?? "",
@@ -360,7 +360,7 @@ export function registerPricingTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const current = await loadItem(db, params.item);
 
         const patch: Record<string, unknown> = {};
@@ -407,7 +407,7 @@ export function registerPricingTools(server: McpServer) {
         const { data, error } = await db
           .from("pricing_items")
           .update(patch)
-          .eq("workspace_id", AUTH_USER_ID)
+          
           .eq("id", current.id as string)
           .select("*")
           .single();
@@ -445,14 +445,14 @@ export function registerPricingTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const row = await loadItem(db, params.item);
         const publishedAt = await latestPublishedAt(db);
 
         const { error } = await db
           .from("pricing_items")
           .delete()
-          .eq("workspace_id", AUTH_USER_ID)
+          
           .eq("id", row.id as string);
         if (error) throw error;
 
@@ -535,7 +535,7 @@ export function registerPricingTools(server: McpServer) {
     },
     async () => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const { data, error } = await db.rpc("get_public_pricing");
         if (error) throw error;
 

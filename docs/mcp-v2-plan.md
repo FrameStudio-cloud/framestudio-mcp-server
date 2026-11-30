@@ -423,6 +423,40 @@ moving, and the local design above does not depend on it.
 
 ## 6. Phases
 
+**Phase 1 — foundation. Done 2026-11-30 (commit follows this doc).**
+
+What landed:
+
+- **One client: `getDb()`.** When `FS_MCP_EMAIL`/`FS_MCP_PASSWORD` are set it is
+  that person's GoTrue session, so **RLS scopes every read and write** and the
+  hardcoded `.eq("workspace_id", AUTH_USER_ID)` / `.eq("user_id", …)` filters are
+  gone from every workspace table. Without credentials it falls back to the
+  service key so reads keep working.
+- **The allowlist is now real.** `getMainClient()` (which bypasses RLS) may only
+  appear in four files — `notifications`, `timers`, `craftbook`, `focus` — where
+  the policy is `auth.uid() = user_id` and a proxy identity can never satisfy it,
+  plus `finances` for the `service_role`-only money RPC. A test fails if it
+  spreads.
+- **`AUTH_USER_ID` is contained** to those same files (`supabase.ts` keeps it for
+  the minted-token fallback only).
+- **Response budget.** Above 2KB a JSON payload is re-serialised compact; above
+  24KB a second content block says how to ask for less. Measured over one sweep
+  of 39 read tools: **124,763 bytes saved**, no tool grew. The hint goes in a
+  second block because appending it to the JSON made the payload unparseable —
+  the snapshot harness caught that.
+- **Tests that hold the line** (`npm test`, 15 assertions, no network):
+  every tool namespaced and documented, `tools/list` under a 110KB ratchet, no
+  RLS bypass outside the allowlist, the hardcoded id contained, failures flagged,
+  thrown handlers surfaced, compaction valid, filter/plan/date/error units.
+
+Verified: 39/39 read tools return identical rows and error states through the
+bot's session (baseline captured before the change), 11/11 phase-0 checks,
+5/5 actor checks, 15/15 unit+contract tests.
+
+**Still open before Phase 2:** payload size (a 113KB `list_schema_diagrams` is
+still 113KB), no `limit` discipline on older list tools, and the assistant's
+`team.ts effectiveCaps()` still re-implements `team_permissions()` in TypeScript.
+
 **Phase 0 — stop the bleeding (½ day). Patch v0.2 on the current surface.**
 1. `isError: true` on every catch. 2. route blog/portfolio publishing through
 `getOwnerClient`. 3. `amount_paid` in outstanding maths; `fs_invoice` payment

@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { getMainClient } from "../supabase.js";
+import { getDb } from "../supabase.js";
 import { DashboardSummarySchema } from "../schemas.js";
-import { toCamelCase, handleError, AUTH_USER_ID } from "../utils.js";
+import { toCamelCase, handleError } from "../utils.js";
 
 const OUTSTANDING_STATUSES = ["sent", "partial", "overdue"];
 
@@ -17,13 +17,13 @@ export function registerAnalyticsTools(server: McpServer) {
     },
     async () => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const [incomeRes, invoiceRes, clientRes, focusRes, linkRes] = await Promise.all([
-          db.from("income").select("amount,date,client_name,service_type").eq("user_id", AUTH_USER_ID),
-          db.from("invoices").select("id,client_name,amount,amount_paid,status,issued,due").eq("user_id", AUTH_USER_ID),
-          db.from("clients").select("id").eq("user_id", AUTH_USER_ID),
-          db.from("focus_items").select("id,status").eq("user_id", AUTH_USER_ID),
-          db.from("links").select("id").eq("user_id", AUTH_USER_ID),
+          db.from("income").select("amount,date,client_name,service_type"),
+          db.from("invoices").select("id,client_name,amount,amount_paid,status,issued,due"),
+          db.from("clients").select("id"),
+          db.from("focus_items").select("id,status"),
+          db.from("links").select("id"),
         ]);
         const err = incomeRes.error || invoiceRes.error || clientRes.error || focusRes.error || linkRes.error;
         if (err) throw err;

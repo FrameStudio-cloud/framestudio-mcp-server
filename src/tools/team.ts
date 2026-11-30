@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { getMainClient } from "../supabase.js";
+import { getDb } from "../supabase.js";
 import {
   ListTeamSchema,
   ListRolesSchema,
@@ -8,7 +8,7 @@ import {
   SetMemberStatusSchema,
   CheckJobAccessSchema,
 } from "../schemas.js";
-import { toCamelCase, handleError, AUTH_USER_ID } from "../utils.js";
+import { toCamelCase, handleError } from "../utils.js";
 
 /**
  * Team access: who exists, what they may do, and the one question that
@@ -86,18 +86,18 @@ export function registerTeamTools(server: McpServer) {
     },
     async () => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const { data: members, error } = await db
           .from("team_members")
           .select("id,user_id,email,name,status,role_id,overrides,must_change_password,last_seen_at,started_on")
-          .eq("workspace_id", AUTH_USER_ID)
+          
           .order("name", { ascending: true });
         if (error) throw error;
 
         const { data: roles, error: rolesError } = await db
           .from("roles")
           .select("id,name,permissions,is_system")
-          .eq("workspace_id", AUTH_USER_ID);
+          ;
         if (rolesError) throw rolesError;
 
         const roleById = new Map(
@@ -151,11 +151,11 @@ export function registerTeamTools(server: McpServer) {
     },
     async () => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const { data, error } = await db
           .from("roles")
           .select("id,name,permissions,is_system")
-          .eq("workspace_id", AUTH_USER_ID)
+          
           .order("name", { ascending: true });
         if (error) throw error;
         return { content: [{ type: "text", text: JSON.stringify(toCamelCase(data), null, 2) }] };
@@ -175,11 +175,11 @@ export function registerTeamTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const { data: members, error } = await db
           .from("team_members")
           .select("id,email,name,user_id,overrides,must_change_password,status,role_id")
-          .eq("workspace_id", AUTH_USER_ID);
+          ;
         if (error) throw error;
 
         const member = matchMember(
@@ -264,11 +264,11 @@ export function registerTeamTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const { data: roles, error: rolesError } = await db
           .from("roles")
           .select("id,name,permissions,is_system")
-          .eq("workspace_id", AUTH_USER_ID);
+          ;
         if (rolesError) throw rolesError;
 
         const role = ((roles ?? []) as Record<string, unknown>[]).find(
@@ -287,7 +287,7 @@ export function registerTeamTools(server: McpServer) {
         const { data: members, error } = await db
           .from("team_members")
           .select("id,email,name,overrides")
-          .eq("workspace_id", AUTH_USER_ID);
+          ;
         if (error) throw error;
 
         const member = matchMember(
@@ -332,11 +332,11 @@ export function registerTeamTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const { data: members, error } = await db
           .from("team_members")
           .select("id,email,name,status")
-          .eq("workspace_id", AUTH_USER_ID);
+          ;
         if (error) throw error;
 
         const member = matchMember(
@@ -379,12 +379,12 @@ export function registerTeamTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
 
         const { data: members, error } = await db
           .from("team_members")
           .select("id,email,name,user_id,status,role_id,overrides,must_change_password")
-          .eq("workspace_id", AUTH_USER_ID);
+          ;
         if (error) throw error;
 
         const member = matchMember(
@@ -407,7 +407,7 @@ export function registerTeamTools(server: McpServer) {
         );
 
         const isRef = /^jb[- ]?0*\d+$/i.test(params.job.trim());
-        const jobQuery = db.from("jobs").select("*").eq("workspace_id", AUTH_USER_ID);
+        const jobQuery = db.from("jobs").select("*");
         const { data: job, error: jobError } = isRef
           ? await jobQuery.eq("number_seq", Number(params.job.replace(/\D/g, ""))).maybeSingle()
           : await jobQuery.eq("id", params.job).maybeSingle();

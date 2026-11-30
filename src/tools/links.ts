@@ -1,12 +1,12 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { getMainClient } from "../supabase.js";
+import { getDb } from "../supabase.js";
 import {
   ListLinksSchema,
   CreateLinkSchema,
   UpdateLinkSchema,
   DeleteLinkSchema,
 } from "../schemas.js";
-import { toCamelCase, toSnakeCase, handleError, AUTH_USER_ID } from "../utils.js";
+import { toCamelCase, toSnakeCase, handleError } from "../utils.js";
 
 export function registerLinkTools(server: McpServer) {
   server.registerTool(
@@ -19,8 +19,8 @@ export function registerLinkTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
-        let query = db.from("links").select("*").eq("user_id", AUTH_USER_ID);
+        const db = await getDb();
+        let query = db.from("links").select("*");
         if (params.category) query = query.eq("category", params.category);
         if (params.favourite !== undefined) query = query.eq("favourite", params.favourite);
         if (params.search) {
@@ -38,14 +38,14 @@ export function registerLinkTools(server: McpServer) {
     "framestudio_create_link",
     {
       title: "Create Link",
-      description: "Add a new link to the hub.",
+      description: "Add a link to the Links Hub: URL, title, category (client-sites, products or internal), optional tags and favourite. Public-viewable addresses only.",
       inputSchema: CreateLinkSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (params) => {
       try {
-        const db = getMainClient();
-        const row = toSnakeCase({ ...params, userId: AUTH_USER_ID });
+        const db = await getDb();
+        const row = toSnakeCase(params);
         const { data, error } = await db.from("links").insert(row).select().single();
         if (error) throw error;
         return { content: [{ type: "text", text: `Link created:\n${JSON.stringify(toCamelCase(data), null, 2)}` }] };
@@ -57,13 +57,13 @@ export function registerLinkTools(server: McpServer) {
     "framestudio_update_link",
     {
       title: "Update Link",
-      description: "Update an existing link.",
+      description: "Edit a link. Only pass the fields that change; the URL is the identity, so changing it moves the link.",
       inputSchema: UpdateLinkSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const { id, ...rest } = params;
         const row = toSnakeCase(rest);
         const { data, error } = await db.from("links").update(row).eq("id", id).select().single();
@@ -77,13 +77,13 @@ export function registerLinkTools(server: McpServer) {
     "framestudio_delete_link",
     {
       title: "Delete Link",
-      description: "Delete a link.",
+      description: "Delete a link from the hub permanently. There is no archive, so a client site URL removed here is gone.",
       inputSchema: DeleteLinkSchema,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const { error } = await db.from("links").delete().eq("id", params.id);
         if (error) throw error;
         return { content: [{ type: "text", text: `Link ${params.id} deleted.` }] };

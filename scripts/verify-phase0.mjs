@@ -78,11 +78,24 @@ async function call(name, args) {
   check("record_invoice_payment is executable by this credential", reachable, error?.message ?? "no error (unexpected)");
 }
 
-// 6. Publishing: now fails as a failure with the fix named, not as a silent 200
+// 6. Content writes now go through a real identity: create a draft, then remove
+//    it. This check used to assert that publishing FAILED (it did, before the
+//    actor existed) - which is why the first version of this script left a
+//    published post behind when the fix landed. It now cleans up after itself.
 {
-  const r = await call("framestudio_create_blog", { title: "phase0 probe", site: "framestudio", published: true });
-  check("publishing a blog reports failure + names the fix",
-    r.isError && /FS_MCP_EMAIL|permission/i.test(r.text), r.text.slice(0, 200));
+  const created = await call("framestudio_create_blog", {
+    title: "phase0 verification probe", site: "framestudio",
+  });
+  check("create_blog writes a draft as the actor", !created.isError, created.text.split("\n")[0].slice(0, 120));
+
+  const id = (created.text.match(/"id":\s*"([0-9a-f-]{36})"/) ?? [])[1];
+  if (id) {
+    const db = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY);
+    const { error } = await db.from("blogs").delete().eq("id", id);
+    check("probe post deleted again", !error, error?.message ?? `removed ${id}`);
+  } else {
+    check("probe post deleted again", false, "could not read the created id");
+  }
 }
 
 // 7. Invoice list is a list: no items blob, and a balance per row

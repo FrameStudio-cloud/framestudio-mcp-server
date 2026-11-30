@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { getMainClient } from "../supabase.js";
+import { actorId, getDb, type Db } from "../supabase.js";
 import {
   ListStudioDocsSchema,
   GetStudioDocSchema,
@@ -14,7 +14,7 @@ import {
   CreateStudioLibraryEntrySchema,
   UpdateStudioLibraryEntrySchema,
 } from "../schemas.js";
-import { toCamelCase, handleError, AUTH_USER_ID } from "../utils.js";
+import { toCamelCase, handleError } from "../utils.js";
 
 /**
  * Studio is the studio's own record: the documents it writes (terms, vision,
@@ -47,14 +47,14 @@ function slugify(title: string): string {
 
 /** Slug must be unique per workspace; suffix rather than fail on a collision. */
 async function uniqueSlug(
-  db: ReturnType<typeof getMainClient>,
+  db: Db,
   base: string,
   ignoreId?: string
 ): Promise<string> {
   const { data, error } = await db
     .from("studio_docs")
     .select("id,slug")
-    .eq("workspace_id", AUTH_USER_ID)
+    
     .ilike("slug", `${base}%`);
   if (error) throw error;
 
@@ -69,8 +69,8 @@ async function uniqueSlug(
   return `${base}-${n}`;
 }
 
-async function loadDoc(db: ReturnType<typeof getMainClient>, ref: string) {
-  const query = db.from("studio_docs").select("*").eq("workspace_id", AUTH_USER_ID);
+async function loadDoc(db: Db, ref: string) {
+  const query = db.from("studio_docs").select("*");
   const { data, error } = UUID_RE.test(ref.trim())
     ? await query.eq("id", ref.trim()).maybeSingle()
     : await query.eq("slug", ref.trim()).maybeSingle();
@@ -142,13 +142,13 @@ function parseTags(value: string[] | string | undefined): string[] {
 }
 
 /** By UUID, or by exact title — the shelf has no slug, and titles are what people say. */
-async function loadLibraryEntry(db: ReturnType<typeof getMainClient>, ref: string) {
+async function loadLibraryEntry(db: Db, ref: string) {
   const trimmed = ref.trim();
   if (UUID_RE.test(trimmed)) {
     const { data, error } = await db
       .from("studio_library")
       .select("*")
-      .eq("workspace_id", AUTH_USER_ID)
+      
       .eq("id", trimmed)
       .maybeSingle();
     if (error) throw error;
@@ -161,7 +161,7 @@ async function loadLibraryEntry(db: ReturnType<typeof getMainClient>, ref: strin
   const { data, error } = await db
     .from("studio_library")
     .select("id,title")
-    .eq("workspace_id", AUTH_USER_ID);
+    ;
   if (error) throw error;
   const wanted = trimmed.toLowerCase();
   const hit = ((data ?? []) as Record<string, unknown>[]).find(
@@ -173,7 +173,7 @@ async function loadLibraryEntry(db: ReturnType<typeof getMainClient>, ref: strin
     .from("studio_library")
     .select("*")
     .eq("id", hit.id)
-    .eq("workspace_id", AUTH_USER_ID)
+    
     .maybeSingle();
   if (row.error) throw row.error;
   if (!row.data) throw new Error(`No library entry is titled "${trimmed}".`);
@@ -182,14 +182,14 @@ async function loadLibraryEntry(db: ReturnType<typeof getMainClient>, ref: strin
 
 /** The existing card this entry duplicates, or null. */
 async function findLibraryDuplicate(
-  db: ReturnType<typeof getMainClient>,
+  db: Db,
   { title, url }: { title?: string; url?: string },
   ignoreId?: string
 ) {
   const { data, error } = await db
     .from("studio_library")
     .select("id,title,url")
-    .eq("workspace_id", AUTH_USER_ID);
+    ;
   if (error) throw error;
 
   const key = libraryUrlKey(url);
@@ -213,11 +213,11 @@ export function registerStudioTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         let query = db
           .from("studio_docs")
           .select("id,slug,title,summary,sort_order,updated_at")
-          .eq("workspace_id", AUTH_USER_ID);
+          ;
 
         if (params.search) {
           query = query.or(
@@ -258,7 +258,7 @@ export function registerStudioTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const doc = await loadDoc(db, params.doc);
         return { content: [{ type: "text", text: JSON.stringify(toCamelCase(doc), null, 2) }] };
       } catch (e) {
@@ -277,15 +277,15 @@ export function registerStudioTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const slug = await uniqueSlug(db, params.slug ?? slugify(params.title));
 
         const { data, error } = await db
           .from("studio_docs")
           .insert({
-            workspace_id: AUTH_USER_ID,
-            created_by: AUTH_USER_ID,
-            updated_by: AUTH_USER_ID,
+  
+            created_by: await actorId(),
+            updated_by: await actorId(),
             slug,
             title: params.title,
             summary: params.summary ?? null,
@@ -320,11 +320,11 @@ export function registerStudioTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const before = await loadDoc(db, params.doc);
 
         const patch: Record<string, unknown> = {
-          updated_by: AUTH_USER_ID,
+          updated_by: await actorId(),
           // No trigger bumps this column - the dashboard stamps it on every
           // write (writeStudio in DataContext), so the tool must too or the
           // list sorts by a date that never moves.
@@ -342,7 +342,7 @@ export function registerStudioTools(server: McpServer) {
           .from("studio_docs")
           .update(patch)
           .eq("id", before.id)
-          .eq("workspace_id", AUTH_USER_ID)
+          
           .select("id,slug,title,summary,sort_order,updated_at")
           .single();
         if (error) throw error;
@@ -375,13 +375,13 @@ export function registerStudioTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const doc = await loadDoc(db, params.doc);
         const { error } = await db
           .from("studio_docs")
           .delete()
           .eq("id", doc.id)
-          .eq("workspace_id", AUTH_USER_ID);
+          ;
         if (error) throw error;
 
         return { content: [{ type: "text", text: `Deleted "${doc.title}" (${doc.slug}).` }] };
@@ -401,11 +401,11 @@ export function registerStudioTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         let query = db
           .from("studio_assets")
           .select("id,name,kind,variant,format,storage_path,external_url,description,sort_order,updated_at")
-          .eq("workspace_id", AUTH_USER_ID);
+          ;
         if (params.kind) query = query.eq("kind", params.kind);
 
         const { data, error } = await query
@@ -440,7 +440,7 @@ export function registerStudioTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         if (!params.storagePath && !params.externalUrl) {
           throw new Error(
             "Give either storagePath (in the studio-brand bucket) or externalUrl - an asset row with neither cannot be downloaded."
@@ -450,9 +450,9 @@ export function registerStudioTools(server: McpServer) {
         const { data, error } = await db
           .from("studio_assets")
           .insert({
-            workspace_id: AUTH_USER_ID,
-            created_by: AUTH_USER_ID,
-            updated_by: AUTH_USER_ID,
+  
+            created_by: await actorId(),
+            updated_by: await actorId(),
             name: params.name,
             kind: params.kind ?? "logo",
             variant: params.variant ?? null,
@@ -490,11 +490,11 @@ export function registerStudioTools(server: McpServer) {
     },
     async () => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const { data, error } = await db
           .from("studio_links")
           .select("id,label,url,description,kind,icon,sort_order,updated_at")
-          .eq("workspace_id", AUTH_USER_ID)
+          
           .order("sort_order", { ascending: true })
           .order("label", { ascending: true });
         if (error) throw error;
@@ -526,7 +526,7 @@ export function registerStudioTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         if (!/^https?:\/\//i.test(params.url)) {
           throw new Error(
             `"${params.url}" is not a full URL. Add the scheme, e.g. https://framestudio.co.ke.`
@@ -536,9 +536,9 @@ export function registerStudioTools(server: McpServer) {
         const { data, error } = await db
           .from("studio_links")
           .insert({
-            workspace_id: AUTH_USER_ID,
-            created_by: AUTH_USER_ID,
-            updated_by: AUTH_USER_ID,
+  
+            created_by: await actorId(),
+            updated_by: await actorId(),
             label: params.label,
             url: params.url,
             description: params.description ?? null,
@@ -574,11 +574,11 @@ export function registerStudioTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         let query = db
           .from("studio_library")
           .select("id,title,url,kind,status,summary,note,tags,added_by,created_at,updated_at")
-          .eq("workspace_id", AUTH_USER_ID);
+          ;
 
         if (params.kind) query = query.eq("kind", params.kind);
         if (params.status) query = query.eq("status", params.status);
@@ -624,7 +624,7 @@ export function registerStudioTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const title = params.title.trim();
         if (!title) throw new Error("A library entry needs a title - the name someone would recognise.");
 
@@ -647,9 +647,9 @@ export function registerStudioTools(server: McpServer) {
         const { data, error } = await db
           .from("studio_library")
           .insert({
-            workspace_id: AUTH_USER_ID,
-            added_by: AUTH_USER_ID,
-            updated_by: AUTH_USER_ID,
+  
+            added_by: await actorId(),
+            updated_by: await actorId(),
             title,
             url,
             kind: params.kind ?? "site",
@@ -686,12 +686,12 @@ export function registerStudioTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const before = await loadLibraryEntry(db, params.entry);
         const beforeId = String(before.id);
 
         const patch: Record<string, unknown> = {
-          updated_by: AUTH_USER_ID,
+          updated_by: await actorId(),
           // No trigger stamps this - the dashboard writes it on every save, and
           // the shelf is ordered by created_at, so this is provenance not sorting.
           updated_at: new Date().toISOString(),
@@ -739,7 +739,7 @@ export function registerStudioTools(server: McpServer) {
           .from("studio_library")
           .update(patch)
           .eq("id", beforeId)
-          .eq("workspace_id", AUTH_USER_ID)
+          
           .select()
           .single();
         if (error) throw error;

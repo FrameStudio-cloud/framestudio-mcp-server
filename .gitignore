@@ -6,3 +6,7 @@ dist/
 # Local one-off scripts. insert-portfolio.mjs carries a plaintext login, so it
 # must never reach the remote - keep this ignored rather than trusted.
 insert-*.mjs
+
+# Snapshot harness output (scripts/snapshot.mjs)
+baseline.json
+after.json

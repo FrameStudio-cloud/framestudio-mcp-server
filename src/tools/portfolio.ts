@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { getActorClient, getMainClient } from "../supabase.js";
+import { getDb } from "../supabase.js";
 import {
   ListPortfolioSchema,
   GetPortfolioSchema,
@@ -8,7 +8,7 @@ import {
   UpdatePortfolioSchema,
   DeletePortfolioSchema,
 } from "../schemas.js";
-import { toCamelCase, toSnakeCase, handleError, AUTH_USER_ID } from "../utils.js";
+import { toCamelCase, toSnakeCase, handleError } from "../utils.js";
 
 function slugify(text: string): string {
   return text
@@ -30,7 +30,7 @@ Returns: Array of portfolio project objects with fields: id, title, slug, catego
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         let query = db.from("portfolio_projects").select("*");
         if (params.category) query = query.eq("category", params.category);
         if (params.kind) query = query.eq("kind", params.kind);
@@ -64,7 +64,7 @@ Returns: Array of portfolio project objects with fields: id, title, slug, catego
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const { data, error } = await db
           .from("portfolio_projects")
           .select("*")
@@ -88,7 +88,7 @@ Returns: Array of portfolio project objects with fields: id, title, slug, catego
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const { data, error } = await db
           .from("portfolio_projects")
           .select("*")
@@ -118,7 +118,7 @@ Use kind: "design" for a single section — a hero, a console, a document — wh
       try {
         // `enforce_publish_cap()` requires portfolio:publish via team_can(),
         // which is {} without a JWT — so a publish runs as a real person.
-        const db = params.published ? await getActorClient() : getMainClient();
+        const db = await getDb();
         const slug = params.slug || slugify(params.title);
         const row = toSnakeCase({ ...params, slug });
         const { data, error } = await db
@@ -148,7 +148,7 @@ Use kind: "design" for a single section — a hero, a console, a document — wh
       try {
         // Only the false -> true transition is guarded; editing a live entry is not.
         const { id, ...rest } = params;
-        const db = rest.published === true ? await getActorClient() : getMainClient();
+        const db = await getDb();
         const row = toSnakeCase({ ...rest, updatedAt: new Date().toISOString() });
         const { data, error } = await db
           .from("portfolio_projects")
@@ -176,7 +176,7 @@ Use kind: "design" for a single section — a hero, a console, a document — wh
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const { error } = await db.from("portfolio_projects").delete().eq("id", params.id);
         if (error) throw error;
         return { content: [{ type: "text", text: `Portfolio project ${params.id} deleted.` }] };

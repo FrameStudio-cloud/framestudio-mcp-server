@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { getMainClient } from "../supabase.js";
+import { getDb } from "../supabase.js";
 import {
   ListAgentsSchema,
   ListLeadsSchema,
@@ -19,7 +19,7 @@ export function registerAgentTools(server: McpServer) {
     },
     async () => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const { data, error } = await db.from("agent_status").select("*").order("agent_name");
         if (error) throw error;
         return { content: [{ type: "text", text: JSON.stringify(toCamelCase(data), null, 2) }] };
@@ -38,7 +38,7 @@ export function registerAgentTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         let query = db.from("leads").select("*");
         if (params.status) query = query.eq("status", params.status);
         query = query.order("created_at", { ascending: false }).range(params.offset, params.offset + params.limit - 1);
@@ -60,7 +60,7 @@ export function registerAgentTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         let query = db
           .from("conversations")
           .select("lead_id, role, message, timestamp, leads!inner(phone, name)")

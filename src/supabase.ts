@@ -16,6 +16,8 @@ function requireEnv(name: string): string {
   return val;
 }
 
+export type Db = SupabaseClient;
+
 let _main: SupabaseClient | null = null;
 let _keel: SupabaseClient | null = null;
 
@@ -90,7 +92,7 @@ export function getKeelAdminToken(): string {
 // API -> JWT Settings). It is read from, in order: SUPABASE_OWNER_JWT (a ready
 // token), SUPABASE_JWT_SECRET, or ~/.secrets/fs-supabase-jwt-secret.
 
-let _actor: { client: SupabaseClient; exp: number; who: string } | null = null;
+let _actor: { client: SupabaseClient; exp: number; who: string; sub: string } | null = null;
 
 function b64url(input: string): string {
   return Buffer.from(input)
@@ -223,6 +225,7 @@ export async function getActorClient(): Promise<SupabaseClient> {
       client,
       exp: data.session.expires_at ?? now + 3600,
       who: email,
+      sub: data.session.user.id,
     };
     return client;
   }
@@ -249,6 +252,47 @@ export async function getActorClient(): Promise<SupabaseClient> {
     client,
     exp: jwtExpiry(token) ?? now + 300,
     who: "owner JWT",
+    sub: (() => {
+      try {
+        const [, payload] = token.split(".");
+        const decoded = JSON.parse(Buffer.from(payload, "base64").toString("utf8"));
+        return typeof decoded.sub === "string" ? decoded.sub : AUTH_USER_ID;
+      } catch {
+        return AUTH_USER_ID;
+      }
+    })(),
   };
   return client;
+}
+
+/**
+ * The database client every tool should use.
+ *
+ * When the MCP has a real identity (`FS_MCP_EMAIL` + `FS_MCP_PASSWORD`) this is
+ * that person's session, so **RLS scopes every row itself** and a tool does not
+ * need to remember `.eq("workspace_id", …)`. That is the whole point: a tool
+ * that forgets a filter is still correct, because the database applies one.
+ *
+ * Without credentials it falls back to the service key so reads keep working —
+ * guarded writes still refuse, with a message naming the fix.
+ */
+export async function getDb(): Promise<SupabaseClient> {
+  if (optionalEnv("FS_MCP_EMAIL") && optionalEnv("FS_MCP_PASSWORD")) {
+    return getActorClient();
+  }
+  return getMainClient();
+}
+
+/** Who is acting: the signed-in account's id, for attribution columns. */
+export async function actorId(): Promise<string> {
+  if (optionalEnv("FS_MCP_EMAIL") && optionalEnv("FS_MCP_PASSWORD")) {
+    await getActorClient();
+  } else if (!_actor) {
+    try {
+      await getActorClient();
+    } catch {
+      return AUTH_USER_ID;
+    }
+  }
+  return _actor?.sub ?? AUTH_USER_ID;
 }

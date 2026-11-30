@@ -15,6 +15,8 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "prepare": "tsc",
+    "pretest": "tsc",
+    "test": "node --test test/",
     "audit": "node scripts/audit.mjs",
     "verify": "node scripts/verify-phase0.mjs",
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",

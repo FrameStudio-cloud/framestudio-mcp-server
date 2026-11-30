@@ -40,9 +40,54 @@ export function failure(error: unknown): ToolResult {
   return { content: [{ type: "text", text: `Error: ${describeError(error)}` }], isError: true };
 }
 
+// ── Response budget ──────────────────────────────────────────────────────────
+//
+// A list tool used to answer with 91KB of pretty-printed JSON for 33 rows,
+// because every tool did `JSON.stringify(x, null, 2)` on `select *`. Pretty
+// printing costs 13–29% and buys nothing a model can use, so above a threshold
+// the payload is re-serialised compact. Below it, human-readable wins: the
+// transcript is read by a person.
+const PRETTY_LIMIT = 2000;
+const SOFT_CAP = 24000;
+
+export function budget(result: ToolResult): ToolResult {
+  const first = result.content?.[0];
+  if (!first || first.type !== "text" || result.isError) return result;
+  if (first.text.length < PRETTY_LIMIT) return result;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(first.text);
+  } catch {
+    return result; // prose, markdown or a result with a lead-in sentence
+  }
+
+  let text = JSON.stringify(parsed);
+  if (text.length > SOFT_CAP) {
+    // Not truncated: silently cutting rows would make a page of results look
+    // like the whole set. The hint goes in a SECOND content block on purpose —
+    // appended to the JSON it would make the payload unparseable, which is how
+    // this was caught.
+    return {
+      ...result,
+      content: [
+        { type: "text", text },
+        {
+          type: "text",
+          text:
+            `_${Math.round(text.length / 1024)}KB of results. Narrow it with a filter, ` +
+            `a smaller limit, or the matching get_* tool if you only need one record._`,
+        },
+      ],
+    };
+  }
+  return { ...result, content: [{ type: "text", text }] };
+}
+
 /**
  * Wrap `registerTool` so every "Error: …" result is flagged as a failure, and a
- * handler that throws still returns the database's own words.
+ * handler that throws still returns the database's own words. Also applies the
+ * response budget, so no tool can quietly ship 90KB again.
  */
 export function flagFailures(server: McpServer): McpServer {
   const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
@@ -60,7 +105,7 @@ export function flagFailures(server: McpServer): McpServer {
       if (first?.type === "text" && FAILED.test(first.text)) {
         return { ...result, isError: true };
       }
-      return result;
+      return budget(result);
     });
 
   return server;

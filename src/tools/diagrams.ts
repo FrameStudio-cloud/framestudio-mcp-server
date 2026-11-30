@@ -1,11 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { getMainClient } from "../supabase.js";
+import { getDb } from "../supabase.js";
 import {
   ListDiagramsSchema,
   GetDiagramSchema,
   UpsertDiagramSchema,
 } from "../schemas.js";
-import { toCamelCase, handleError, AUTH_USER_ID } from "../utils.js";
+import { toCamelCase, handleError } from "../utils.js";
 
 function toDiagram(row: Record<string, unknown>) {
   const c = toCamelCase(row) as {
@@ -35,8 +35,8 @@ export function registerDiagramTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
-        let query = db.from("schema_diagrams").select("*").eq("user_id", AUTH_USER_ID);
+        const db = await getDb();
+        let query = db.from("schema_diagrams").select("*");
         if (params.diagramType) query = query.eq("diagram_type", params.diagramType);
         query = query.order("updated_at", { ascending: false }).range(params.offset, params.offset + params.limit - 1);
         const { data, error } = await query;
@@ -56,11 +56,11 @@ export function registerDiagramTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const { data, error } = await db
           .from("schema_diagrams")
           .select("*")
-          .eq("user_id", AUTH_USER_ID)
+          
           .eq("diagram_id", params.diagramId)
           .single();
         if (error) throw error;
@@ -80,9 +80,9 @@ export function registerDiagramTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const record = {
-          user_id: AUTH_USER_ID,
+          
           diagram_id: params.diagramId,
           name: params.name,
           description: params.description,
@@ -97,7 +97,7 @@ export function registerDiagramTools(server: McpServer) {
         const { data: existing, error: findErr } = await db
           .from("schema_diagrams")
           .select("id")
-          .eq("user_id", AUTH_USER_ID)
+          
           .eq("diagram_id", params.diagramId)
           .maybeSingle();
         if (findErr) throw findErr;

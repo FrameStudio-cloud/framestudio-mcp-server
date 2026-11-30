@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { getMainClient } from "../supabase.js";
+import { getDb, getMainClient, type Db } from "../supabase.js";
 import {
   ListIncomeSchema,
   CreateIncomeSchema,
@@ -13,18 +13,21 @@ import {
   UpdateInvoiceSchema,
   RecordInvoicePaymentSchema,
 } from "../schemas.js";
-import { toCamelCase, toSnakeCase, handleError, AUTH_USER_ID } from "../utils.js";
+import { toCamelCase, toSnakeCase, handleError } from "../utils.js";
 import { localDateISO } from "../lib/dates.js";
 
 type InvoiceRow = Record<string, unknown>;
 
 /** "FS-INV-0007", "0007" and a uuid all name the same invoice. */
 async function loadInvoice(
-  db: ReturnType<typeof getMainClient>,
+  db: Db,
   ref: string
 ): Promise<InvoiceRow> {
   const isRef = /^(fs-?inv-?)?0*\d+$/i.test(ref.trim());
-  const base = db.from("invoices").select("*").eq("user_id", AUTH_USER_ID);
+  // No workspace filter: `db` is either the actor's session (RLS scopes it) or
+  // the service key reading a single-workspace install. A hand-written
+  // `user_id` filter would hide an invoice another member created.
+  const base = db.from("invoices").select("*");
   const { data, error } = isRef
     ? await base.eq("number_seq", Number(ref.replace(/\D/g, ""))).maybeSingle()
     : await base.eq("id", ref).maybeSingle();
@@ -55,8 +58,8 @@ export function registerFinanceTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
-        let query = db.from("income").select("*").eq("user_id", AUTH_USER_ID);
+        const db = await getDb();
+        let query = db.from("income").select("*");
         if (params.clientName) query = query.ilike("client_name", `%${params.clientName}%`);
         if (params.serviceType) query = query.eq("service_type", params.serviceType);
         if (params.dateFrom) query = query.gte("date", params.dateFrom);
@@ -81,8 +84,8 @@ export function registerFinanceTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
-        const row = toSnakeCase({ ...params, userId: AUTH_USER_ID });
+        const db = await getDb();
+        const row = toSnakeCase(params);
         const { data, error } = await db.from("income").insert(row).select().single();
         if (error) throw error;
         return { content: [{ type: "text", text: `Income recorded:\n${JSON.stringify(toCamelCase(data), null, 2)}` }] };
@@ -100,7 +103,7 @@ export function registerFinanceTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const { id, ...rest } = params;
         const row = toSnakeCase(rest);
         const { data, error } = await db.from("income").update(row).eq("id", id).select().single();
@@ -122,8 +125,8 @@ export function registerFinanceTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
-        let query = db.from("expenses").select("*").eq("user_id", AUTH_USER_ID);
+        const db = await getDb();
+        let query = db.from("expenses").select("*");
         if (params.category) query = query.eq("category", params.category);
         if (params.dateFrom) query = query.gte("date", params.dateFrom);
         if (params.dateTo) query = query.lte("date", params.dateTo);
@@ -146,8 +149,8 @@ export function registerFinanceTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
-        const row = toSnakeCase({ ...params, userId: AUTH_USER_ID });
+        const db = await getDb();
+        const row = toSnakeCase(params);
         const { data, error } = await db.from("expenses").insert(row).select().single();
         if (error) throw error;
         return { content: [{ type: "text", text: `Expense recorded:\n${JSON.stringify(toCamelCase(data), null, 2)}` }] };
@@ -165,7 +168,7 @@ export function registerFinanceTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const { id, ...rest } = params;
         const row = toSnakeCase(rest);
         const { data, error } = await db.from("expenses").update(row).eq("id", id).select().single();
@@ -187,12 +190,12 @@ export function registerFinanceTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         // A list is a list: the line items and notes belong to get_invoice.
         let query = db
           .from("invoices")
           .select("id,number_seq,client_name,client_email,amount,amount_paid,status,issued,due,sent_at,created_at,job_id")
-          .eq("user_id", AUTH_USER_ID);
+          ;
         if (params.status) query = query.eq("status", params.status);
         if (params.clientName) query = query.ilike("client_name", `%${params.clientName}%`);
         if (params.overdueOnly) {
@@ -227,8 +230,8 @@ export function registerFinanceTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
-        const { data, error } = await db.from("invoices").select("*").eq("id", params.id).eq("user_id", AUTH_USER_ID).single();
+        const db = await getDb();
+        const { data, error } = await db.from("invoices").select("*").eq("id", params.id).single();
         if (error) throw error;
         const inv = toCamelCase(data) as { numberSeq?: number; amount?: number; amountPaid?: number };
         return {
@@ -255,14 +258,14 @@ export function registerFinanceTools(server: McpServer) {
     "framestudio_create_invoice",
     {
       title: "Create Invoice",
-      description: "Create a new invoice.",
+      description: "Create an invoice in draft. amount is the total; money received is recorded later with framestudio_record_invoice_payment, never by setting status.",
       inputSchema: CreateInvoiceSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async (params) => {
       try {
-        const db = getMainClient();
-        const row = toSnakeCase({ ...params, userId: AUTH_USER_ID });
+        const db = await getDb();
+        const row = toSnakeCase(params);
         const { data, error } = await db.from("invoices").insert(row).select().single();
         if (error) throw error;
         return { content: [{ type: "text", text: `Invoice created:\n${JSON.stringify(toCamelCase(data), null, 2)}` }] };
@@ -281,7 +284,7 @@ export function registerFinanceTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const { id, ...rest } = params;
 
         // Marking an invoice paid used to write `status` and `paid_at` and stop
@@ -303,7 +306,7 @@ export function registerFinanceTools(server: McpServer) {
 
         const row = toSnakeCase(rest);
         if (Object.keys(row).length === 0) throw new Error("Nothing to change: pass at least one field.");
-        const { data, error } = await db.from("invoices").update(row).eq("id", id).eq("user_id", AUTH_USER_ID).select().single();
+        const { data, error } = await db.from("invoices").update(row).eq("id", id).select().single();
         if (error) throw error;
         return { content: [{ type: "text", text: `Invoice updated:\n${JSON.stringify(toCamelCase(data), null, 2)}` }] };
       } catch (e) { return { content: [{ type: "text", text: handleError(e) }] }; }
@@ -320,8 +323,12 @@ export function registerFinanceTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
-        const invoice = await loadInvoice(db, params.invoice);
+        // Two clients on purpose: the actor's session finds the invoice (RLS
+        // scopes it to this workspace), and record_invoice_payment() - granted
+        // to service_role only, because it is the money path - runs on the
+        // service key. Each does what the other cannot.
+        const reader = await getDb();
+        const invoice = await loadInvoice(reader, params.invoice);
 
         if (invoice.status === "cancelled") {
           throw new Error(`${invoiceRef(invoice)} is cancelled; a payment cannot be recorded against it.`);
@@ -333,7 +340,7 @@ export function registerFinanceTools(server: McpServer) {
           );
         }
 
-        const { data, error } = await db.rpc("record_invoice_payment", {
+        const { data, error } = await getMainClient().rpc("record_invoice_payment", {
           p_invoice_id: invoice.id,
           p_amount: params.amount,
           p_reference: params.reference ?? null,
@@ -343,7 +350,7 @@ export function registerFinanceTools(server: McpServer) {
         if (error) throw error;
 
         const result = (data ?? {}) as { duplicate?: boolean };
-        const { data: after, error: readError } = await db
+        const { data: after, error: readError } = await reader
           .from("invoices")
           .select("number_seq,client_name,amount,amount_paid,status")
           .eq("id", invoice.id as string)

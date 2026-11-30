@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { randomUUID } from "node:crypto";
-import { getActorClient, getMainClient } from "../supabase.js";
+import { getActorClient, getDb, type Db } from "../supabase.js";
 import {
   ListJobsSchema,
   GetJobSchema,
@@ -11,7 +11,7 @@ import {
   AddJobCommentSchema,
   UpdateJobCriteriaSchema,
 } from "../schemas.js";
-import { toCamelCase, handleError, AUTH_USER_ID } from "../utils.js";
+import { toCamelCase, handleError } from "../utils.js";
 
 /**
  * Jobs are the assignment surface: a brief handed to one person, reviewed by
@@ -65,17 +65,17 @@ function normalizeCriteria(input: unknown): Criteria[] {
   });
 }
 
-async function roster(db: ReturnType<typeof getMainClient>): Promise<Member[]> {
+async function roster(db: Db): Promise<Member[]> {
   const { data, error } = await db
     .from("team_members")
     .select("user_id,email,name")
-    .eq("workspace_id", AUTH_USER_ID);
+    ;
   if (error) throw error;
   return ((data ?? []) as Member[]).filter((m) => m.user_id);
 }
 
 async function findMember(
-  db: ReturnType<typeof getMainClient>,
+  db: Db,
   who: string
 ): Promise<Member | null> {
   const people = await roster(db);
@@ -89,9 +89,9 @@ async function findMember(
 }
 
 /** Resolve "JB-0007" or a uuid to a row. Reads, so the secret key is fine. */
-async function loadJob(db: ReturnType<typeof getMainClient>, ref: string) {
+async function loadJob(db: Db, ref: string) {
   const isRef = /^jb[- ]?0*\d+$/i.test(ref.trim());
-  const query = db.from("jobs").select("*").eq("workspace_id", AUTH_USER_ID);
+  const query = db.from("jobs").select("*");
   const { data, error } = isRef
     ? await query.eq("number_seq", Number(ref.replace(/\D/g, ""))).maybeSingle()
     : await query.eq("id", ref).maybeSingle();
@@ -101,7 +101,7 @@ async function loadJob(db: ReturnType<typeof getMainClient>, ref: string) {
 }
 
 async function decorate(
-  db: ReturnType<typeof getMainClient>,
+  db: Db,
   rows: Record<string, unknown>[]
 ) {
   const people = await roster(db);
@@ -137,8 +137,8 @@ export function registerJobTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
-        let query = db.from("jobs").select("*").eq("workspace_id", AUTH_USER_ID);
+        const db = await getDb();
+        let query = db.from("jobs").select("*");
 
         if (params.status?.length) query = query.in("status", params.status);
         if (!params.includeDrafts) query = query.neq("status", "draft");
@@ -190,7 +190,7 @@ export function registerJobTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const job = await loadJob(db, params.job);
         const [decorated] = await decorate(db, [job as Record<string, unknown>]);
 
@@ -237,7 +237,7 @@ export function registerJobTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const reader = getMainClient();
+        const reader = await getDb();
         const db = await getActorClient();
 
         let assigneeId: string | null = null;
@@ -292,7 +292,7 @@ export function registerJobTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const reader = getMainClient();
+        const reader = await getDb();
         const db = await getActorClient();
         const before = await loadJob(reader, params.job);
 
@@ -347,7 +347,7 @@ export function registerJobTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const reader = getMainClient();
+        const reader = await getDb();
         const db = await getActorClient();
         const before = await loadJob(reader, params.job);
 
@@ -397,7 +397,7 @@ export function registerJobTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const reader = getMainClient();
+        const reader = await getDb();
         const db = await getActorClient();
         const before = await loadJob(reader, params.job);
 
@@ -461,7 +461,7 @@ export function registerJobTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const reader = getMainClient();
+        const reader = await getDb();
         const db = await getActorClient();
         const job = await loadJob(reader, params.job);
 
@@ -496,7 +496,7 @@ export function registerJobTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const reader = getMainClient();
+        const reader = await getDb();
         const db = await getActorClient();
         const job = await loadJob(reader, params.job);
         let criteria = normalizeCriteria(job.criteria);

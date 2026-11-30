@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { getMainClient } from "../supabase.js";
+import { getDb } from "../supabase.js";
 import { SearchAllSchema } from "../schemas.js";
-import { toCamelCase, handleError, AUTH_USER_ID } from "../utils.js";
+import { toCamelCase, handleError } from "../utils.js";
 import { searchTerm } from "../lib/filter.js";
 
 export function registerSearchTools(server: McpServer) {
@@ -16,7 +16,7 @@ export function registerSearchTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         // Commas and parens are PostgREST filter grammar: raw user text in `.or()`
         // failed with PGRST100 or silently matched nothing.
         const cleaned = searchTerm(params.query);
@@ -24,10 +24,10 @@ export function registerSearchTools(server: McpServer) {
         const q = `%${cleaned}%`;
         const n = params.limitPerDomain;
         const [clients, tasks, links, invoices, blogs] = await Promise.all([
-          db.from("clients").select("id,name,business,stage").eq("user_id", AUTH_USER_ID).or(`name.ilike.${q},business.ilike.${q}`).limit(n),
-          db.from("focus_items").select("id,content,project,status,priority").eq("user_id", AUTH_USER_ID).ilike("content", q).limit(n),
-          db.from("links").select("id,client_name,category,live_url").eq("user_id", AUTH_USER_ID).ilike("client_name", q).limit(n),
-          db.from("invoices").select("id,client_name,amount,status").eq("user_id", AUTH_USER_ID).ilike("client_name", q).limit(n),
+          db.from("clients").select("id,name,business,stage").or(`name.ilike.${q},business.ilike.${q}`).limit(n),
+          db.from("focus_items").select("id,content,project,status,priority").ilike("content", q).limit(n),
+          db.from("links").select("id,client_name,category,live_url").ilike("client_name", q).limit(n),
+          db.from("invoices").select("id,client_name,amount,status").ilike("client_name", q).limit(n),
           db.from("blogs").select("id,title,slug,site,published").or(`title.ilike.${q},excerpt.ilike.${q}`).limit(n),
         ]);
         const err = clients.error || tasks.error || links.error || invoices.error || blogs.error;

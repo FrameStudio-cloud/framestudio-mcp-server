@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { getActorClient, getMainClient } from "../supabase.js";
+import { getDb } from "../supabase.js";
 import {
   ListBlogsSchema,
   GetBlogSchema,
@@ -7,7 +7,7 @@ import {
   UpdateBlogSchema,
   DeleteBlogSchema,
 } from "../schemas.js";
-import { toCamelCase, toSnakeCase, handleError, AUTH_USER_ID } from "../utils.js";
+import { toCamelCase, toSnakeCase, handleError } from "../utils.js";
 
 function slugify(text: string): string {
   return text
@@ -30,7 +30,7 @@ export function registerBlogTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         let query = db.from("blogs").select("*");
         if (params.site) query = query.eq("site", params.site);
         if (params.published !== undefined) query = query.eq("published", params.published);
@@ -47,13 +47,13 @@ export function registerBlogTools(server: McpServer) {
     "framestudio_get_blog",
     {
       title: "Get Blog",
-      description: "Get a single blog post by ID.",
+      description: "One blog post in full: content blocks, slug, site, tags and publish state. Accepts a uuid.",
       inputSchema: GetBlogSchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const { data, error } = await db.from("blogs").select("*").eq("id", params.id).single();
         if (error) throw error;
         return { content: [{ type: "text", text: JSON.stringify(toCamelCase(data), null, 2) }] };
@@ -65,7 +65,7 @@ export function registerBlogTools(server: McpServer) {
     "framestudio_create_blog",
     {
       title: "Create Blog",
-      description: "Create a new blog post.",
+      description: "Create a blog post. It arrives as a draft (published: false) unless you say otherwise; publishing needs blog:publish.",
       inputSchema: CreateBlogSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
@@ -73,7 +73,7 @@ export function registerBlogTools(server: McpServer) {
       try {
         // `enforce_publish_cap()` reads team_can(), which is {} without a JWT, so
         // a publish has to run as a real person. Writing a draft does not.
-        const db = params.published ? await getActorClient() : getMainClient();
+        const db = await getDb();
         const slug = params.slug || slugify(params.title);
         const row = toSnakeCase({ ...params, slug });
         const { data, error } = await db.from("blogs").insert(row).select().single();
@@ -87,7 +87,7 @@ export function registerBlogTools(server: McpServer) {
     "framestudio_update_blog",
     {
       title: "Update Blog",
-      description: "Update an existing blog post.",
+      description: "Edit a blog post. Only pass what changes. Setting published: true publishes it, which needs blog:publish.",
       inputSchema: UpdateBlogSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -96,7 +96,7 @@ export function registerBlogTools(server: McpServer) {
         // Only the false -> true transition is guarded; editing a post that is
         // already live does not need an identity.
         const { id, ...rest } = params;
-        const db = rest.published === true ? await getActorClient() : getMainClient();
+        const db = await getDb();
         const row = toSnakeCase({ ...rest, updatedAt: new Date().toISOString() });
         const { data, error } = await db.from("blogs").update(row).eq("id", id).select().single();
         if (error) throw error;
@@ -109,13 +109,13 @@ export function registerBlogTools(server: McpServer) {
     "framestudio_delete_blog",
     {
       title: "Delete Blog",
-      description: "Delete a blog post.",
+      description: "Permanently delete a blog post. There is no archive, so this is not reversible.",
       inputSchema: DeleteBlogSchema,
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        const db = await getDb();
         const { error } = await db.from("blogs").delete().eq("id", params.id);
         if (error) throw error;
         return { content: [{ type: "text", text: `Blog ${params.id} deleted.` }] };
