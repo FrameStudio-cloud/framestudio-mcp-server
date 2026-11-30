@@ -419,11 +419,8 @@ export function registerReadTools(server: McpServer) {
         const rows = toCamelCase(data ?? []).map((row: Record<string, unknown>) =>
           refOf(kind, row)
         );
-        if (!rows.length) {
-          return {
-            content: [{ type: "text", text: `_No ${kindName} matches that._` }],
-          };
-        }
+        // Always JSON, even when empty: a caller that cannot parse an empty
+        // answer is a caller that will guess. `[]` is unambiguous.
         return { content: [{ type: "text", text: JSON.stringify(rows, null, 2) }] };
       } catch (e) {
         return { content: [{ type: "text", text: handleError(e) }] };
