@@ -9,21 +9,11 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { flagFailures, budget, dropTools } from "../dist/lib/result.js";
 import { SUPERSEDED_BY_READ } from "../dist/lib/superseded.js";
+import { MODULES } from "../scripts/_modules.mjs";
 
 // ── Build the whole surface, exactly as index.ts does ───────────────────────
 
-const MODULES = [
-  ["clients", "registerClientTools"], ["focus", "registerFocusTools"],
-  ["links", "registerLinkTools"], ["finances", "registerFinanceTools"], ["keel", "registerKeelTools"],
-  ["notifications", "registerNotificationTools"],
-  ["announcements", "registerAnnouncementTools"], ["keel_docs", "registerKeelDocTools"],
-  ["analytics", "registerAnalyticsTools"], ["search", "registerSearchTools"], ["timers", "registerTimerTools"],
-  ["craftbook", "registerCraftbookTools"], ["diagrams", "registerDiagramTools"],
-  ["keel_ops", "registerKeelOpsTools"],
-  ["keel_content", "registerKeelContentTools"], ["keel_insights", "registerKeelInsightTools"],
-  ["jobs", "registerJobTools"], ["team", "registerTeamTools"], ["studio", "registerStudioTools"],
-  ["pricing", "registerPricingTools"], ["content", "registerContentTools"], ["read", "registerReadTools"],
-];
+
 
 const server = flagFailures(new McpServer({ name: "test", version: "0" }));
 const seen = [];
@@ -73,29 +63,28 @@ test("the read surface exists, and every superseded name is real", () => {
   assert.deepEqual(ghosts, [], `superseded list names tools that do not exist: ${ghosts.join(", ")}`);
 });
 
-test("the lean surface keeps the three read tools and drops the rest", async () => {
+test("the surface has no per-table list/get tools left", async () => {
+  // Every domain is now a tool with an `action`, and listing is
+  // framestudio_find. A new `framestudio_list_something` would put the per-table
+  // shape back on the wire, so it fails here first.
+  const names = tools.map((t) => t.name);
+  const perTableLists = names.filter((n) => /^framestudio_list_/.test(n));
+  assert.deepEqual(perTableLists, [], `per-table list tools are back: ${perTableLists.join(", ")}`);
+
+  const perTableGets = names.filter((n) => /^framestudio_get_/.test(n) && n !== "framestudio_get_job");
+  assert.deepEqual(
+    perTableGets,
+    [],
+    `per-table get tools are back (framestudio_get answers these): ${perTableGets.join(", ")}`
+  );
+
+  // With nothing superseded, the compat flag is a no-op and must stay honest
+  // about it rather than silently dropping something.
   const lean = flagFailures(new McpServer({ name: "lean", version: "0" }));
   for (const [file, fn] of MODULES) {
     (await import(`../dist/tools/${file}.js`))[fn](lean);
   }
-  const dropped = dropTools(lean, SUPERSEDED_BY_READ);
-  assert.equal(dropped.length, SUPERSEDED_BY_READ.length, "some superseded tools were not registered");
-
-  const [x, y] = InMemoryTransport.createLinkedPair();
-  await lean.connect(x);
-  const c = new Client({ name: "lean", version: "0" });
-  await c.connect(y);
-  const { tools: leanTools } = await c.listTools();
-  const names = new Set(leanTools.map((t) => t.name));
-  for (const keep of ["framestudio_find", "framestudio_get", "framestudio_today", "framestudio_get_job", "framestudio_search_all"]) {
-    assert.ok(names.has(keep), `${keep} must survive the cut`);
-  }
-  assert.ok(!names.has("framestudio_list_clients"), "list_clients should be gone in the lean surface");
-  assert.ok(
-    JSON.stringify({ tools: leanTools }).length < JSON.stringify({ tools }).length,
-    "the lean surface is not smaller than the full one"
-  );
-  await c.close();
+  assert.deepEqual(dropTools(lean, SUPERSEDED_BY_READ), []);
 });
 
 // ── Single-source rules that a future edit could quietly break ──────────────

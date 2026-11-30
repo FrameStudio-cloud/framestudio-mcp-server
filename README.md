@@ -102,51 +102,55 @@ field: `framestudio_record_invoice_payment` runs the dashboard's own
 `record_invoice_payment()`, which writes the payment row, rolls `amount_paid` up
 and writes the `income` row the revenue charts read.
 
-## The read surface is three tools, not forty
-
-`framestudio_today`, `framestudio_find` and `framestudio_get` answer what the
-per-table `list_*` / `get_*` tools answered, with one schema each instead of
-twenty:
-
-```
-today  -> money overdue/due, jobs waiting on a review, deadlines, expiring
-          shops, unread notifications, running timers. One call, one screen.
-find   -> one kind of record, filtered (type=client|job|invoice|focus|...).
-          Money and long bodies are left out; that is what get is for.
-get    -> one record in full by uuid / JB-0007 / FS-INV-0007 / slug / exact name.
-```
-
-`src/lib/kinds.ts` lists the kinds; `src/tools/read.ts` holds the column
-projections and the filters each kind supports. A filter a kind cannot honour is
-**refused by name** (`client does not filter on priority. Legal filters: stage,
-status.`) rather than silently ignored.
-
-`src/lib/superseded.ts` names the read tools these replace. They are dropped at
-startup when `FS_COMPAT=0`; the default keeps them so an agent that knows the old
-names still works. Flipping the flag is the change that shrinks `tools/list`:
-
-| | tools | payload |
+| | before v2 | now |
 |---|---|---|
-| default (`FS_COMPAT=1`) | 119 | 102KB |
-| lean (`FS_COMPAT=0`) | 95 | 82KB |
+| tools | 115 | **25** |
+| `tools/list` payload | 97KB | **49KB** |
+| ~tokens of definitions per turn | 24,300 | **12,200** |
 
-Some tools deliberately survive the cut because `find`/`get` do not do their job:
-`get_job` (the brief plus its thread), `list_team` (role and effective
-capabilities), `list_roles`, `list_studio_links`, `search_all`, and
-`dashboard_summary`.
+## The read surface
 
-## The write surface is one tool per domain
+```
+framestudio_today   one call: money overdue/due, jobs awaiting review, deadlines,
+                    expiring shops, unread, running timers
+framestudio_find    one kind of record, filtered (22 kinds)
+framestudio_get     one record by uuid / JB-0007 / FS-INV-0007 / slug / name
+framestudio_search  free text across domains
+framestudio_dashboard_summary, framestudio_get_job
+```
 
-`framestudio_job`, `framestudio_invoice`, `framestudio_client` and
-`framestudio_focus` each carry an `action` instead of being six or four separate
-tools. Choosing between `create_job` and `update_job` and `assign_job` was a
-decision the model had to make before it had a brief in hand.
+`src/lib/kinds.ts` lists the kinds; `src/tools/read.ts` holds the projections and
+the filters each kind supports. A filter a kind cannot honour is **refused by
+name** (`client does not filter on priority. Legal filters: stage, status.`)
+rather than silently ignored.
 
-The shape is a **flat object with an `action` enum**, not a discriminated union.
-A union validates correctly but the SDK converts it to an empty JSON Schema, so
-the model sees a tool with no parameters at all — verified over a round trip,
-not assumed. A flat schema keeps every field visible; each action is then
-re-validated against its own `.strict()` schema before it runs, so
+There are no `framestudio_list_*` tools left — `npm test` fails if one comes back,
+because that is the shape that put 91KB of rows on the wire.
+
+## The write surface
+
+Every domain is one tool with an `action`:
+
+| tool | actions |
+|---|---|
+| `framestudio_job` | create, update, assign, status, comment, criteria |
+| `framestudio_invoice` | create, update, payment |
+| `framestudio_client` | create, update, delete |
+| `framestudio_focus` | create, update, status, delete |
+| `framestudio_content` | blog.*, portfolio.* (create / update / delete) |
+| `framestudio_price` | create, update, delete, publish, published |
+| `framestudio_team` | list, roles, grant, set_role, set_status, check_job_access |
+| `framestudio_studio` | doc.*, asset.create, link.create, library.* |
+| `framestudio_keel` | shops, renew, lock, unlock, plan, payment, activity, payments, fee, usage, feedback, dismissals, features, feature, chat, shopActivity |
+| `framestudio_keel_content` | announcements, announcement.*, videos, video.*, docs, doc, doc.* |
+| `framestudio_link`, `framestudio_timer`, `framestudio_craftbook`, `framestudio_diagram`, `framestudio_notification` | create / update / delete / domain verbs |
+| `framestudio_create_income`, `framestudio_update_income`, `framestudio_create_expense`, `framestudio_update_expense` | the four money records still standing alone |
+
+The shape is a **flat object with an `action` enum**, not a discriminated union:
+a union validates correctly but the SDK converts it to an empty JSON Schema, so
+the model sees a tool with no parameters at all — verified over a round trip.
+The flat schema keeps every field visible; each action is then re-validated
+against its own `.strict()` schema before it runs:
 
 ```
 { action: "create" }                    -> Error: create — title: Required
@@ -154,14 +158,12 @@ re-validated against its own `.strict()` schema before it runs, so
 { action: "status", job: "JB-9999" }    -> Error: No job matches "JB-9999"
 ```
 
-one field cannot carry two meanings: `framestudio_job` action `criteria` takes
-`operation` (`add` / `tick` / `untick` / `remove` / `replace`), because `action`
-is already the tool's own verb.
-
 Adding a domain is `registerDomain(server, { name, title, description, actions })`
 in `src/lib/actions.ts`. Each action is `{ summary, schema, run }`, where `schema`
 is the strict object the old per-verb tool accepted — reuse it rather than
-writing a new one, so validation and error messages do not fork.
+writing a new one, so validation and error messages do not fork. Watch for a
+field named `action` inside a reused schema: it is shadowed by the tool's own
+verb (that is why job criteria use `operation`).
 
 ## Adding a tool
 

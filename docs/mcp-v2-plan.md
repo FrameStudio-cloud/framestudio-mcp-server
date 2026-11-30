@@ -506,10 +506,50 @@ real database and removed again (job create/update/criteria/comment/status +
 delete, client create/update/delete, focus create/status/delete, invoice
 create/update + the paid guard), plus the validation contract at the door.
 
-**Not done:** keel (25 tools across five files), studio (12),
-blogs+portfolio (10), team (6), timers/craftbook/diagrams (11), pricing (6).
-That is where the remaining ~19.5k tokens of definition live; converting them
-on the same pattern is Phase 3b. The <4k token target needs it.
+**Phase 3b — the whole surface. Done 2026-11-30.**
+
+Every domain is now one tool with an `action`. 115 → 25 tools, 97KB → 49KB,
+24,300 → 12,200 tokens of definitions per turn.
+
+| domain | tools | became |
+|---|---|---|
+| keel (5 files) | 27 | 2 (`framestudio_keel`, `framestudio_keel_content`) |
+| studio | 12 | 1 |
+| blogs + portfolio | 11 | 1 (`framestudio_content`) |
+| pricing | 7 | 1 |
+| team | 6 | 1 |
+| timers | 5 | 1 |
+| craftbook | 4 | 1 |
+| links | 4 | 1 |
+| notifications | 4 | 1 |
+| diagrams | 3 | 1 |
+| agents | 3 | 0 (read-only; `find type=agent|lead|conversation`) |
+
+Two things were deleted rather than collapsed, deliberately: blogs.ts and
+portfolio.ts became `framestudio_content`, and agents.ts had nothing to write —
+a domain wrapping three read tools would have been one tool with no actions, so
+the reason is written where the file used to be.
+
+`src/lib/superseded.ts` is now empty: with nothing left to hide, `FS_COMPAT` is a
+no-op kept only so the mechanism is there if a per-table tool returns. The
+contract test replaced it with a stronger ratchet — **no `framestudio_list_*`
+tool may exist**, and the only `get_*` tools are `framestudio_get` and
+`framestudio_get_job`.
+
+Two pieces of infrastructure debt paid while doing this:
+  - `tsc` does not delete removed outputs, so a stale `dist/tools/blogs.js` kept
+    deleted tools alive and the suite passed over them. `dist` is cleaned before
+    measuring now; the clean build is what exposed it.
+  - every harness script carried its own copy of the module list and had gone
+    stale three times. One `scripts/_modules.mjs` now, imported by the tests too.
+
+Verified: 71 checks — `verify-phase0` 11/11, `verify-actor` 5/5, `verify-read`
+17/17, `verify-writes` 21/21, `npm test` 17/17.
+
+**Phase 4 is now small and it is all trimming:** descriptions are 3,840 of the
+12,200 tokens, so the next win is prose rather than structure; the income/expense
+pair could join a `framestudio_money` domain; and `team.ts effectiveCaps()`
+should be replaced with `get_my_access()` run as the member.
 
 
 **Phase 0 — stop the bleeding (½ day). Patch v0.2 on the current surface.**

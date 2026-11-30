@@ -1,170 +1,464 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { z } from "zod";
 import { getKeelClient, getKeelAdminToken } from "../supabase.js";
 import {
   ListKeelShopsSchema,
   RenewShopSchema,
   LockShopSchema,
+  UnlockShopSchema,
   SetShopPlanSchema,
+  RecordSubscriptionPaymentSchema,
+  ListKeelActivitySchema,
+  ListSubscriptionPaymentsSchema,
+  GetShopActivitySchema,
+  ListChatConfigsSchema,
+  PlatformFeeSummarySchema,
+  PlatformUsageStatsSchema,
+  ListFeedbackSchema,
+  DismissalCountsSchema,
+  ListFeatureVisibilitySchema,
+  UpdateFeatureVisibilitySchema,
 } from "../schemas.js";
-import { toCamelCase, handleError } from "../utils.js";
+import { toCamelCase, toSnakeCase } from "../utils.js";
 import { monthlyPrice } from "../lib/plans.js";
+import { registerDomain } from "../lib/actions.js";
+
+/**
+ * Keel, from the operator's side: the shops, what they are paying, what the
+ * platform is earning, and the flags that shape the app.
+ *
+ * Keel is a separate Supabase project. Its admin RPCs take a token
+ * (`KEEL_DOCS_ADMIN_TOKEN`) that this server holds in `process.env` and never
+ * exposes; plain table reads use the Keel anon key.
+ *
+ * What shops *read* - announcements, help videos, docs - is
+ * `framestudio_keel_content`, because that is a different job and a different
+ * audience.
+ */
 
 function keelTimestamp(): string {
   return new Date().toISOString();
 }
 
+async function shopNameFor(
+  db: ReturnType<typeof getKeelClient>,
+  token: string,
+  shopId: string
+): Promise<{ name: string; plan: string }> {
+  const { data } = await db.rpc("admin_list_keel_shops", { p_token: token });
+  const match = (data ?? []).find((s: { id: string }) => s.id === shopId);
+  return { name: match?.name ?? shopId, plan: match?.plan ?? "starter" };
+}
+
 export function registerKeelTools(server: McpServer) {
-  server.registerTool(
-    "framestudio_list_keel_shops",
-    {
-      title: "List Keel Shops",
-      description: "List all Keel POS shops with status, plan, and subscription info.",
-      inputSchema: ListKeelShopsSchema,
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-    },
-    async (params) => {
-      try {
-        const db = getKeelClient();
-        const token = getKeelAdminToken();
-        const { data, error } = await db.rpc("admin_list_keel_shops", { p_token: token });
-        if (error) throw error;
-        const shops = toCamelCase(data || []);
-        const sliced = shops.slice(params.offset, params.offset + params.limit);
-        return { content: [{ type: "text", text: JSON.stringify(sliced, null, 2) }] };
-      } catch (e) { return { content: [{ type: "text", text: handleError(e) }] }; }
-    }
-  );
+  registerDomain(server, {
+    name: "framestudio_keel",
+    title: "Keel (operator)",
+    description: `The Keel POS business: shops, subscriptions, platform fees, usage, and the flags that shape the app. Renewing clears any lock and can record the matching payment; the payment amount defaults to the prorated plan price from lib/plans.ts, which mirrors the dashboard. What shops read (announcements, videos, docs) is framestudio_keel_content.`,
+    actions: {
+      shops: {
+        summary: "Every shop with plan, status and subscription dates",
+        schema: ListKeelShopsSchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof ListKeelShopsSchema>;
+          const db = getKeelClient();
+          const { data, error } = await db.rpc("admin_list_keel_shops", { p_token: getKeelAdminToken() });
+          if (error) throw error;
+          const shops = toCamelCase(data || []);
+          return {
+            content: [{ type: "text", text: JSON.stringify(shops.slice(p.offset, p.offset + p.limit), null, 2) }],
+          };
+        },
+      },
 
-  server.registerTool(
-    "framestudio_renew_shop",
-    {
-      title: "Renew Shop Subscription",
-      description:
-        "Extend a shop's subscription by N days. Opt-in recordPayment also logs a subscription payment (dashboard parity: the UI records one on every renew).",
-      inputSchema: RenewShopSchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-    },
-    async (params) => {
-      try {
-        const db = getKeelClient();
-        const token = getKeelAdminToken();
-        const now = keelTimestamp();
-        const expiresAt = new Date(Date.now() + params.days * 86400000).toISOString();
-        // Dashboard parity: clear any lock on renew, otherwise an expired shop
-        // stays locked even with a fresh subscription.
-        const { error: shopErr } = await db.rpc("admin_update_shop", {
-          p_token: token,
-          p_shop_id: params.shopId,
-          p_subscription_expires_at: expiresAt,
-          p_clear_locked_at: true,
-          p_last_renewed_at: now,
-        });
-        if (shopErr) throw shopErr;
-        // Resolve the shop name + plan for the activity feed (dashboard logs names, not IDs).
-        let shopName: string = params.shopId;
-        let shopPlan = "starter";
-        const { data: shops } = await db.rpc("admin_list_keel_shops", { p_token: token });
-        const match = (shops || []).find((s: { id: string }) => s.id === params.shopId);
-        if (match?.name) shopName = match.name;
-        if (match?.plan) shopPlan = match.plan;
-        await db.rpc("admin_log_activity", {
-          p_token: token,
-          p_action: "renewal",
-          p_shop: shopName,
-          p_detail: `Renewed for ${params.days} days`,
-          p_timestamp: now,
-        });
-        let paymentNote = "";
-        if (params.recordPayment) {
-          // One source of truth: lib/plans.ts mirrors the dashboard's
-          // PLAN_MONTHLY_PRICES. The old local copy said pro = 2000 while the
-          // dashboard said 1000, so a renewal recorded from here overcharged.
-          const amount = params.amount ?? Math.round((monthlyPrice(shopPlan) / 30) * params.days);
-          if (amount > 0) {
-            const months = Math.max(1, Math.round(params.days / 30));
-            const { error: payErr } = await db.rpc("admin_record_subscription_payment", {
-              p_token: token,
-              p_shop_id: params.shopId,
-              p_shop_name: shopName,
-              p_amount: amount,
-              p_plan: shopPlan,
-              p_months: months,
-              p_paid_at: now,
-              p_method: params.method,
-              p_notes: `${params.days}-day renewal`,
-            });
-            if (payErr) throw payErr;
-            paymentNote = ` Payment of KES ${amount.toLocaleString()} recorded (${params.method}).`;
+      renew: {
+        summary: "Extend a subscription by N days; optionally record the payment",
+        schema: RenewShopSchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof RenewShopSchema>;
+          const db = getKeelClient();
+          const token = getKeelAdminToken();
+          const now = keelTimestamp();
+          const expiresAt = new Date(Date.now() + p.days * 86400000).toISOString();
+
+          // Clearing the lock is dashboard parity: an expired shop stays locked
+          // even with a fresh subscription otherwise.
+          const { error: shopErr } = await db.rpc("admin_update_shop", {
+            p_token: token,
+            p_shop_id: p.shopId,
+            p_subscription_expires_at: expiresAt,
+            p_clear_locked_at: true,
+            p_last_renewed_at: now,
+          });
+          if (shopErr) throw shopErr;
+
+          const { name: shopName, plan: shopPlan } = await shopNameFor(db, token, p.shopId);
+
+          await db.rpc("admin_log_activity", {
+            p_token: token,
+            p_action: "renewal",
+            p_shop: shopName,
+            p_detail: `Renewed for ${p.days} days`,
+            p_timestamp: now,
+          });
+
+          let paymentNote = "";
+          if (p.recordPayment) {
+            const amount = p.amount ?? Math.round((monthlyPrice(shopPlan) / 30) * p.days);
+            if (amount > 0) {
+              const months = Math.max(1, Math.round(p.days / 30));
+              const { error: payErr } = await db.rpc("admin_record_subscription_payment", {
+                p_token: token,
+                p_shop_id: p.shopId,
+                p_shop_name: shopName,
+                p_amount: amount,
+                p_plan: shopPlan,
+                p_months: months,
+                p_paid_at: now,
+                p_method: p.method,
+                p_notes: `${p.days}-day renewal`,
+              });
+              if (payErr) throw payErr;
+              paymentNote = ` Payment of KES ${amount.toLocaleString()} recorded (${p.method}).`;
+            } else {
+              paymentNote = ` No payment recorded: the ${shopPlan} plan is free.`;
+            }
           }
-        }
-        return { content: [{ type: "text", text: `Shop ${shopName} renewed for ${params.days} days. Expires: ${expiresAt}.${paymentNote}` }] };
-      } catch (e) { return { content: [{ type: "text", text: handleError(e) }] }; }
-    }
-  );
 
-  server.registerTool(
-    "framestudio_lock_shop",
-    {
-      title: "Lock Shop",
-      description: "Lock a shop (set locked_at timestamp).",
-      inputSchema: LockShopSchema,
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
-    },
-    async (params) => {
-      try {
-        const db = getKeelClient();
-        const token = getKeelAdminToken();
-        const now = keelTimestamp();
-        const { error } = await db.rpc("admin_update_shop", {
-          p_token: token,
-          p_shop_id: params.shopId,
-          p_locked_at: now,
-        });
-        if (error) throw error;
-        let shopName: string = params.shopId;
-        const { data: shops } = await db.rpc("admin_list_keel_shops", { p_token: token });
-        const match = (shops || []).find((s: { id: string }) => s.id === params.shopId);
-        if (match?.name) shopName = match.name;
-        await db.rpc("admin_log_activity", {
-          p_token: token,
-          p_action: "expiry",
-          p_shop: shopName,
-          p_detail: "Locked by admin",
-          p_timestamp: now,
-        });
-        return { content: [{ type: "text", text: `Shop ${shopName} locked.` }] };
-      } catch (e) { return { content: [{ type: "text", text: handleError(e) }] }; }
-    }
-  );
+          return {
+            content: [
+              { type: "text", text: `Shop ${shopName} renewed for ${p.days} days. Expires: ${expiresAt}.${paymentNote}` },
+            ],
+          };
+        },
+      },
 
-  server.registerTool(
-    "framestudio_set_shop_plan",
-    {
-      title: "Set Shop Plan",
-      description: "Change a shop's subscription plan (free/starter/beta/pro).",
-      inputSchema: SetShopPlanSchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      lock: {
+        summary: "Lock a shop (sets locked_at, logs the activity)",
+        schema: LockShopSchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof LockShopSchema>;
+          const db = getKeelClient();
+          const token = getKeelAdminToken();
+          const now = keelTimestamp();
+          const { error } = await db.rpc("admin_update_shop", {
+            p_token: token,
+            p_shop_id: p.shopId,
+            p_locked_at: now,
+          });
+          if (error) throw error;
+          const { name: shopName } = await shopNameFor(db, token, p.shopId);
+          await db.rpc("admin_log_activity", {
+            p_token: token,
+            p_action: "expiry",
+            p_shop: shopName,
+            p_detail: "Locked by admin",
+            p_timestamp: now,
+          });
+          return { content: [{ type: "text", text: `Shop ${shopName} locked.` }] };
+        },
+      },
+
+      unlock: {
+        summary: "Unlock a shop (clears locked_at, logs the activity)",
+        schema: UnlockShopSchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof UnlockShopSchema>;
+          const db = getKeelClient();
+          const token = getKeelAdminToken();
+          const { error } = await db.rpc("admin_update_shop", {
+            p_token: token,
+            p_shop_id: p.shopId,
+            p_clear_locked_at: true,
+          });
+          if (error) throw error;
+          const { name: shopName } = await shopNameFor(db, token, p.shopId);
+          await db.rpc("admin_log_activity", {
+            p_token: token,
+            p_action: "renewal",
+            p_shop: shopName,
+            p_detail: "Unlocked by admin",
+            p_timestamp: keelTimestamp(),
+          });
+          return { content: [{ type: "text", text: `Shop ${shopName} unlocked.` }] };
+        },
+      },
+
+      plan: {
+        summary: "Change a shop's plan (free / starter / beta / pro)",
+        schema: SetShopPlanSchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof SetShopPlanSchema>;
+          const db = getKeelClient();
+          const token = getKeelAdminToken();
+          const { error } = await db.rpc("admin_set_shop_plan", {
+            p_token: token,
+            p_shop_id: p.shopId,
+            p_plan: p.plan,
+          });
+          if (error) throw error;
+          await db.rpc("admin_log_activity", {
+            p_token: token,
+            p_action: "subscription",
+            p_shop: p.shopId,
+            p_detail: `Plan changed to ${p.plan}`,
+            p_timestamp: keelTimestamp(),
+          });
+          return { content: [{ type: "text", text: `Shop ${p.shopId} plan set to ${p.plan}.` }] };
+        },
+      },
+
+      payment: {
+        summary: "Record a subscription payment received outside auto-renew",
+        schema: RecordSubscriptionPaymentSchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof RecordSubscriptionPaymentSchema>;
+          const db = getKeelClient();
+          const { data, error } = await db.rpc("admin_record_subscription_payment", {
+            p_token: getKeelAdminToken(),
+            p_shop_id: p.shopId,
+            p_shop_name: p.shopName,
+            p_amount: p.amount,
+            p_plan: p.plan,
+            p_months: p.months,
+            p_paid_at: p.paidAt ?? new Date().toISOString(),
+            p_method: p.method,
+            p_notes: p.notes,
+          });
+          if (error) throw error;
+          await db.rpc("admin_log_activity", {
+            p_token: getKeelAdminToken(),
+            p_action: "payment",
+            p_shop: p.shopName,
+            p_detail: `Subscription payment KES ${p.amount.toLocaleString()} (${p.method})`,
+            p_timestamp: keelTimestamp(),
+          });
+          return {
+            content: [{ type: "text", text: `Payment recorded:\n${JSON.stringify(toCamelCase(data?.[0] ?? null), null, 2)}` }],
+          };
+        },
+      },
+
+      activity: {
+        summary: "The admin activity feed (renewals, payments, locks, expiries)",
+        schema: ListKeelActivitySchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof ListKeelActivitySchema>;
+          const { data, error } = await getKeelClient().rpc("admin_list_keel_activity", {
+            p_token: getKeelAdminToken(),
+          });
+          if (error) throw error;
+          let rows = toCamelCase(data || []);
+          if (p.action) rows = rows.filter((r: { action?: string }) => r.action === p.action);
+          if (p.shop) {
+            const q = p.shop.toLowerCase();
+            rows = rows.filter((r: { shop?: string }) => (r.shop || "").toLowerCase().includes(q));
+          }
+          return { content: [{ type: "text", text: JSON.stringify(rows.slice(0, p.limit), null, 2) }] };
+        },
+      },
+
+      payments: {
+        summary: "Subscription payments: shop, amount, plan, months, method",
+        schema: ListSubscriptionPaymentsSchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof ListSubscriptionPaymentsSchema>;
+          const { data, error } = await getKeelClient().rpc("admin_list_subscription_payments", {
+            p_token: getKeelAdminToken(),
+          });
+          if (error) throw error;
+          let rows = toCamelCase(data || []);
+          if (p.shopName) {
+            const q = p.shopName.toLowerCase();
+            rows = rows.filter((r: { shopName?: string }) => (r.shopName || "").toLowerCase().includes(q));
+          }
+          if (p.plan) rows = rows.filter((r: { plan?: string }) => r.plan === p.plan);
+          return { content: [{ type: "text", text: JSON.stringify(rows.slice(0, p.limit), null, 2) }] };
+        },
+      },
+
+      shopActivity: {
+        summary: "Per-shop sales/expense activity (the has-data filter)",
+        schema: GetShopActivitySchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof GetShopActivitySchema>;
+          const { data, error } = await getKeelClient().rpc("admin_shop_activity_summary", {
+            p_token: getKeelAdminToken(),
+          });
+          if (error) throw error;
+          const rows = toCamelCase(data || []);
+          if (p.shopId) {
+            const match = rows.find((r: { shopId?: string }) => r.shopId === p.shopId);
+            if (!match) throw new Error(`No activity for shop ${p.shopId}.`);
+            return { content: [{ type: "text", text: JSON.stringify(match, null, 2) }] };
+          }
+          const map: Record<string, unknown> = {};
+          rows.forEach((r: { shopId?: string }) => {
+            if (r.shopId) map[r.shopId] = r;
+          });
+          return { content: [{ type: "text", text: JSON.stringify(map, null, 2) }] };
+        },
+      },
+
+      chat: {
+        summary: "AI-bot status per shop (pro-until, plan tier, key present)",
+        schema: ListChatConfigsSchema,
+        run: async () => {
+          const { data, error } = await getKeelClient().rpc("admin_list_chat_configs", {
+            p_token: getKeelAdminToken(),
+          });
+          if (error) throw error;
+          const rows = (data || []).map(
+            (c: { shop_id: string; pro_until?: string; groq_api_key?: string; plan_tier?: string }) => ({
+              shopId: c.shop_id,
+              proUntil: c.pro_until ?? null,
+              planTier: c.plan_tier || "free",
+              hasGroqKey: !!c.groq_api_key,
+            })
+          );
+          return { content: [{ type: "text", text: JSON.stringify(rows, null, 2) }] };
+        },
+      },
+
+      fees: {
+        summary: "The 1.5% platform fee: totals, per-day, recent",
+        schema: PlatformFeeSummarySchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof PlatformFeeSummarySchema>;
+          const { data, error } = await getKeelClient().rpc("admin_platform_fee_summary", {
+            p_token: getKeelAdminToken(),
+            p_days: p.days,
+          });
+          if (error) throw error;
+          // An unauthorised token answers ok:false rather than erroring.
+          if (!data?.ok) throw new Error("Fee summary unavailable (unauthorized or empty)");
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  {
+                    count: data.count,
+                    totalKobo: data.total_kobo,
+                    last30dKobo: data.last_30d_kobo,
+                    byDay: (data.by_day || []).map(
+                      (d: { date: string; total_kobo: number; count: number }) => ({
+                        date: d.date,
+                        totalKobo: d.total_kobo,
+                        count: d.count,
+                      })
+                    ),
+                    recent: toCamelCase(data.recent || []),
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
+          };
+        },
+      },
+
+      usage: {
+        summary: "Platform-wide usage stats",
+        schema: PlatformUsageStatsSchema,
+        run: async () => {
+          const { data, error } = await getKeelClient().rpc("admin_platform_usage_stats", {
+            p_token: getKeelAdminToken(),
+          });
+          if (error) throw error;
+          return { content: [{ type: "text", text: JSON.stringify(toCamelCase(data), null, 2) }] };
+        },
+      },
+
+      feedback: {
+        summary: "Shop-owner feedback across assistant and doc votes",
+        schema: ListFeedbackSchema,
+        run: async () => {
+          const { data, error } = await getKeelClient().rpc("admin_list_feedback", {
+            p_token: getKeelAdminToken(),
+          });
+          if (error) throw error;
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify(
+                  {
+                    summary: toCamelCase(data?.summary || []),
+                    comments: toCamelCase(data?.comments || []),
+                  },
+                  null,
+                  2
+                ),
+              },
+            ],
+          };
+        },
+      },
+
+      dismissals: {
+        summary: "How many shop owners dismissed each announcement",
+        schema: DismissalCountsSchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof DismissalCountsSchema>;
+          const db = getKeelClient();
+          const token = getKeelAdminToken();
+          let ids = p.announcementIds;
+          if (!ids) {
+            const { data: ann, error: annErr } = await db.from("announcements").select("id");
+            if (annErr) throw annErr;
+            ids = (ann || []).map((a: { id: string }) => a.id);
+          }
+          if (!ids.length) return { content: [{ type: "text", text: "{}" }] };
+          const { data, error } = await db.rpc("admin_announcement_dismissal_counts", {
+            p_token: token,
+            p_announcement_ids: ids,
+          });
+          if (error) throw error;
+          const counts: Record<string, number> = {};
+          (data || []).forEach((d: { announcement_id: string; dismissal_count: number }) => {
+            counts[d.announcement_id] = Number(d.dismissal_count);
+          });
+          return { content: [{ type: "text", text: JSON.stringify(counts, null, 2) }] };
+        },
+      },
+
+      features: {
+        summary: "Per-feature visibility flags (pricing page + sidebar)",
+        schema: ListFeatureVisibilitySchema,
+        run: async () => {
+          const { data, error } = await getKeelClient()
+            .from("feature_visibility")
+            .select("*")
+            .order("sort_order", { ascending: true });
+          if (error) throw error;
+          return { content: [{ type: "text", text: JSON.stringify(toCamelCase(data || []), null, 2) }] };
+        },
+      },
+
+      feature: {
+        summary: "Show/hide/lock one feature without a code change",
+        schema: UpdateFeatureVisibilitySchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof UpdateFeatureVisibilitySchema>;
+          const { key, ...changes } = p;
+          const { data, error } = await getKeelClient().rpc("admin_upsert_feature_visibility", {
+            p_token: getKeelAdminToken(),
+            p_key: key,
+            p_data: toSnakeCase(changes),
+          });
+          if (error) throw error;
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Feature ${key} updated:\n${JSON.stringify(toCamelCase(data?.[0] ?? null), null, 2)}`,
+              },
+            ],
+          };
+        },
+      },
     },
-    async (params) => {
-      try {
-        const db = getKeelClient();
-        const token = getKeelAdminToken();
-        const now = keelTimestamp();
-        const { error } = await db.rpc("admin_set_shop_plan", {
-          p_token: token,
-          p_shop_id: params.shopId,
-          p_plan: params.plan,
-        });
-        if (error) throw error;
-        await db.rpc("admin_log_activity", {
-          p_token: token,
-          p_action: "subscription",
-          p_shop: params.shopId,
-          p_detail: `Plan changed to ${params.plan}`,
-          p_timestamp: now,
-        });
-        return { content: [{ type: "text", text: `Shop ${params.shopId} plan set to ${params.plan}.` }] };
-      } catch (e) { return { content: [{ type: "text", text: handleError(e) }] }; }
-    }
-  );
+  });
 }

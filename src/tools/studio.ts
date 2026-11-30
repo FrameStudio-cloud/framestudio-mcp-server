@@ -15,6 +15,8 @@ import {
   UpdateStudioLibraryEntrySchema,
 } from "../schemas.js";
 import { toCamelCase, handleError } from "../utils.js";
+import { registerDomain } from "../lib/actions.js";
+import type { z } from "zod";
 
 /**
  * Studio is the studio's own record: the documents it writes (terms, vision,
@@ -203,558 +205,292 @@ async function findLibraryDuplicate(
 }
 
 export function registerStudioTools(server: McpServer) {
-  server.registerTool(
-    "framestudio_list_studio_docs",
-    {
-      title: "List Studio Documents",
-      description: `The studio's own documents - terms, vision, goals, playbooks - with slug, title and summary. Bodies are omitted here; fetch one with framestudio_get_studio_doc.`,
-      inputSchema: ListStudioDocsSchema,
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        let query = db
-          .from("studio_docs")
-          .select("id,slug,title,summary,sort_order,updated_at")
-          ;
+    // ── one tool, seven actions ────────────────────────────────────────────────
+  // The studio's own record: documents, brand assets, the sites it runs on, and
+  // the Library. Reading is framestudio_find / framestudio_get type=doc|asset|library;
+  // studio_links has no read kind yet, so it keeps a list of its own.
+  registerDomain(server, {
+    name: "framestudio_studio",
+    title: "Studio",
+    description: `The studio's own record: documents (terms, vision, goals), brand assets, and the Library shelf of finds. Writing needs studio:edit except the Library, which the team writes - a passing note from a colleague is the point of that shelf, and "passed" is a status rather than a delete so the next person finds out it was tried.`,
+    actions: {
+      "doc.create": {
+        summary: "Write a studio document (slug derived from the title, made unique)",
+        schema: CreateStudioDocSchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof CreateStudioDocSchema>;
+          const db = await getDb();
+          const slug = await uniqueSlug(db, p.slug ?? slugify(p.title));
 
-        if (params.search) {
-          query = query.or(
-            `title.ilike.%${params.search}%,summary.ilike.%${params.search}%,body.ilike.%${params.search}%`
-          );
-        }
+          const { data, error } = await db
+            .from("studio_docs")
+            .insert({
+              created_by: await actorId(),
+              updated_by: await actorId(),
+              slug,
+              title: p.title,
+              summary: p.summary ?? null,
+              body: p.body ?? "",
+              sort_order: p.sortOrder ?? 0,
+            })
+            .select("id,slug,title,summary,sort_order,updated_at")
+            .single();
+          if (error) throw error;
 
-        const { data, error } = await query
-          .order("sort_order", { ascending: true })
-          .order("title", { ascending: true })
-          .range(params.offset, params.offset + params.limit - 1);
-        if (error) throw error;
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Studio document created (slug: ${slug}).\n\n${JSON.stringify(toCamelCase(data), null, 2)}`,
+              },
+            ],
+          };
+        },
+      },
 
-        const rows = (data ?? []) as Record<string, unknown>[];
-        return {
-          content: [
-            {
-              type: "text",
-              text: rows.length
-                ? JSON.stringify(toCamelCase(rows), null, 2)
-                : "_No studio documents yet. The Studio page ships empty on purpose - it is data the owner writes._",
-            },
-          ],
-        };
-      } catch (e) {
-        return { content: [{ type: "text", text: handleError(e) }] };
-      }
-    }
-  );
+      "doc.update": {
+        summary: "Edit a document; renaming the title does not move the slug",
+        schema: UpdateStudioDocSchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof UpdateStudioDocSchema>;
+          const db = await getDb();
+          const before = await loadDoc(db, p.doc);
 
-  server.registerTool(
-    "framestudio_get_studio_doc",
-    {
-      title: "Get Studio Document",
-      description: `One studio document in full, including its markdown body. Accepts a slug or a UUID.`,
-      inputSchema: GetStudioDocSchema,
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        const doc = await loadDoc(db, params.doc);
-        return { content: [{ type: "text", text: JSON.stringify(toCamelCase(doc), null, 2) }] };
-      } catch (e) {
-        return { content: [{ type: "text", text: handleError(e) }] };
-      }
-    }
-  );
-
-  server.registerTool(
-    "framestudio_create_studio_doc",
-    {
-      title: "Create Studio Document",
-      description: `Write a new studio document. The slug is derived from the title unless given, and made unique by suffixing rather than failing. Body is markdown.`,
-      inputSchema: CreateStudioDocSchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        const slug = await uniqueSlug(db, params.slug ?? slugify(params.title));
-
-        const { data, error } = await db
-          .from("studio_docs")
-          .insert({
-  
-            created_by: await actorId(),
+          const patch: Record<string, unknown> = {
             updated_by: await actorId(),
-            slug,
-            title: params.title,
-            summary: params.summary ?? null,
-            body: params.body ?? "",
-            sort_order: params.sortOrder ?? 0,
-          })
-          .select("id,slug,title,summary,sort_order,updated_at")
-          .single();
-        if (error) throw error;
-
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Studio document created (slug: ${slug}).\n\n${JSON.stringify(toCamelCase(data), null, 2)}`,
-            },
-          ],
-        };
-      } catch (e) {
-        return { content: [{ type: "text", text: handleError(e) }] };
-      }
-    }
-  );
-
-  server.registerTool(
-    "framestudio_update_studio_doc",
-    {
-      title: "Update Studio Document",
-      description: `Edit a studio document. Only pass what changes. Renaming the title does not move the slug unless you pass one, so existing links keep working.`,
-      inputSchema: UpdateStudioDocSchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        const before = await loadDoc(db, params.doc);
-
-        const patch: Record<string, unknown> = {
-          updated_by: await actorId(),
-          // No trigger bumps this column - the dashboard stamps it on every
-          // write (writeStudio in DataContext), so the tool must too or the
-          // list sorts by a date that never moves.
-          updated_at: new Date().toISOString(),
-        };
-        if (params.title !== undefined) patch.title = params.title;
-        if (params.summary !== undefined) patch.summary = params.summary;
-        if (params.body !== undefined) patch.body = params.body;
-        if (params.sortOrder !== undefined) patch.sort_order = params.sortOrder;
-        if (params.slug !== undefined) {
-          patch.slug = await uniqueSlug(db, slugify(params.slug), before.id as string);
-        }
-
-        const { data, error } = await db
-          .from("studio_docs")
-          .update(patch)
-          .eq("id", before.id)
-          
-          .select("id,slug,title,summary,sort_order,updated_at")
-          .single();
-        if (error) throw error;
-
-        const slugNote =
-          patch.slug && patch.slug !== before.slug
-            ? `\n\nSlug changed ${before.slug} -> ${patch.slug}. Any link to the old slug now 404s.`
-            : "";
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Updated "${data.title}".${slugNote}\n\n${JSON.stringify(toCamelCase(data), null, 2)}`,
-            },
-          ],
-        };
-      } catch (e) {
-        return { content: [{ type: "text", text: handleError(e) }] };
-      }
-    }
-  );
-
-  server.registerTool(
-    "framestudio_delete_studio_doc",
-    {
-      title: "Delete Studio Document",
-      description: `Delete a studio document permanently. There is no archive column on this table, so this is not reversible - prefer editing the body if the content may be wanted later.`,
-      inputSchema: DeleteStudioDocSchema,
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        const doc = await loadDoc(db, params.doc);
-        const { error } = await db
-          .from("studio_docs")
-          .delete()
-          .eq("id", doc.id)
-          ;
-        if (error) throw error;
-
-        return { content: [{ type: "text", text: `Deleted "${doc.title}" (${doc.slug}).` }] };
-      } catch (e) {
-        return { content: [{ type: "text", text: handleError(e) }] };
-      }
-    }
-  );
-
-  server.registerTool(
-    "framestudio_list_studio_assets",
-    {
-      title: "List Studio Assets",
-      description: `Brand assets (logos, wordmarks, marks) with their variant, format and where they live. The studio-brand bucket is public, so a storagePath is directly downloadable.`,
-      inputSchema: ListStudioAssetsSchema,
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        let query = db
-          .from("studio_assets")
-          .select("id,name,kind,variant,format,storage_path,external_url,description,sort_order,updated_at")
-          ;
-        if (params.kind) query = query.eq("kind", params.kind);
-
-        const { data, error } = await query
-          .order("sort_order", { ascending: true })
-          .order("name", { ascending: true });
-        if (error) throw error;
-
-        const rows = (data ?? []) as Record<string, unknown>[];
-        return {
-          content: [
-            {
-              type: "text",
-              text: rows.length
-                ? JSON.stringify(toCamelCase(rows), null, 2)
-                : "_No brand assets recorded yet._",
-            },
-          ],
-        };
-      } catch (e) {
-        return { content: [{ type: "text", text: handleError(e) }] };
-      }
-    }
-  );
-
-  server.registerTool(
-    "framestudio_create_studio_asset",
-    {
-      title: "Create Studio Asset",
-      description: `Record a brand asset. Give a storagePath inside the public studio-brand bucket, or an externalUrl if it lives elsewhere - never a signed URL, which expires and turns the download into a dead button.`,
-      inputSchema: CreateStudioAssetSchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        if (!params.storagePath && !params.externalUrl) {
-          throw new Error(
-            "Give either storagePath (in the studio-brand bucket) or externalUrl - an asset row with neither cannot be downloaded."
-          );
-        }
-
-        const { data, error } = await db
-          .from("studio_assets")
-          .insert({
-  
-            created_by: await actorId(),
-            updated_by: await actorId(),
-            name: params.name,
-            kind: params.kind ?? "logo",
-            variant: params.variant ?? null,
-            format: params.format ?? "png",
-            storage_path: params.storagePath ?? null,
-            external_url: params.externalUrl ?? null,
-            description: params.description ?? null,
-            sort_order: params.sortOrder ?? 0,
-          })
-          .select()
-          .single();
-        if (error) throw error;
-
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Brand asset recorded: ${params.name}.\n\n${JSON.stringify(toCamelCase(data), null, 2)}`,
-            },
-          ],
-        };
-      } catch (e) {
-        return { content: [{ type: "text", text: handleError(e) }] };
-      }
-    }
-  );
-
-  server.registerTool(
-    "framestudio_list_studio_links",
-    {
-      title: "List Studio Links",
-      description: `The sites and external places the studio runs on - live sites, dashboards, repos, social profiles - as recorded on the Studio page.`,
-      inputSchema: ListStudioLinksSchema,
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    },
-    async () => {
-      try {
-        const db = await getDb();
-        const { data, error } = await db
-          .from("studio_links")
-          .select("id,label,url,description,kind,icon,sort_order,updated_at")
-          
-          .order("sort_order", { ascending: true })
-          .order("label", { ascending: true });
-        if (error) throw error;
-
-        const rows = (data ?? []) as Record<string, unknown>[];
-        return {
-          content: [
-            {
-              type: "text",
-              text: rows.length
-                ? JSON.stringify(toCamelCase(rows), null, 2)
-                : "_No studio links recorded yet._",
-            },
-          ],
-        };
-      } catch (e) {
-        return { content: [{ type: "text", text: handleError(e) }] };
-      }
-    }
-  );
-
-  server.registerTool(
-    "framestudio_create_studio_link",
-    {
-      title: "Create Studio Link",
-      description: `Record a site or external place the studio runs on. Full URLs with a scheme, or the page will render a link that goes nowhere.`,
-      inputSchema: CreateStudioLinkSchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        if (!/^https?:\/\//i.test(params.url)) {
-          throw new Error(
-            `"${params.url}" is not a full URL. Add the scheme, e.g. https://framestudio.co.ke.`
-          );
-        }
-
-        const { data, error } = await db
-          .from("studio_links")
-          .insert({
-  
-            created_by: await actorId(),
-            updated_by: await actorId(),
-            label: params.label,
-            url: params.url,
-            description: params.description ?? null,
-            kind: params.kind ?? "internal",
-            icon: params.icon ?? "site",
-            sort_order: params.sortOrder ?? 0,
-          })
-          .select()
-          .single();
-        if (error) throw error;
-
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Studio link recorded: ${params.label}.\n\n${JSON.stringify(toCamelCase(data), null, 2)}`,
-            },
-          ],
-        };
-      } catch (e) {
-        return { content: [{ type: "text", text: handleError(e) }] };
-      }
-    }
-  );
-
-  server.registerTool(
-    "framestudio_list_studio_library",
-    {
-      title: "List Studio Library",
-      description: `The Library shelf on the FrameStudio page - the repos, libraries, sites, tools and articles this studio found worth passing on - with kind, status ("worth a look" / "using it" / "passed"), tags, and who added them. Newest first, because a shelf is a feed.`,
-      inputSchema: ListStudioLibrarySchema,
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        let query = db
-          .from("studio_library")
-          .select("id,title,url,kind,status,summary,note,tags,added_by,created_at,updated_at")
-          ;
-
-        if (params.kind) query = query.eq("kind", params.kind);
-        if (params.status) query = query.eq("status", params.status);
-        if (params.tag) query = query.contains("tags", [params.tag]);
-        if (params.search) {
-          const term = params.search.replace(/[%,()]/g, " ").trim();
-          if (term) {
-            query = query.or(
-              `title.ilike.%${term}%,summary.ilike.%${term}%,note.ilike.%${term}%,url.ilike.%${term}%`
-            );
+            // No trigger bumps this column - the dashboard stamps it on every
+            // write (writeStudio in DataContext), so the tool must too or the
+            // list sorts by a date that never moves.
+            updated_at: new Date().toISOString(),
+          };
+          if (p.title !== undefined) patch.title = p.title;
+          if (p.summary !== undefined) patch.summary = p.summary;
+          if (p.body !== undefined) patch.body = p.body;
+          if (p.sortOrder !== undefined) patch.sort_order = p.sortOrder;
+          if (p.slug !== undefined) {
+            patch.slug = await uniqueSlug(db, slugify(p.slug), before.id as string);
           }
-        }
 
-        const { data, error } = await query
-          .order("created_at", { ascending: false })
-          .range(params.offset, params.offset + params.limit - 1);
-        if (error) throw error;
+          const { data, error } = await db
+            .from("studio_docs")
+            .update(patch)
+            .eq("id", before.id)
+            .select("id,slug,title,summary,sort_order,updated_at")
+            .single();
+          if (error) throw error;
 
-        const rows = (data ?? []) as Record<string, unknown>[];
-        return {
-          content: [
-            {
-              type: "text",
-              text: rows.length
-                ? JSON.stringify(toCamelCase(rows), null, 2)
-                : "_Nothing on the Library shelf matches that. It ships empty on purpose - it is a record of finds, not seeded copy._",
-            },
-          ],
-        };
-      } catch (e) {
-        return { content: [{ type: "text", text: handleError(e) }] };
-      }
-    }
-  );
+          const slugNote =
+            patch.slug && patch.slug !== before.slug
+              ? `\n\nSlug changed ${before.slug} -> ${patch.slug}. Any link to the old slug now 404s.`
+              : "";
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Updated "${data.title}".${slugNote}\n\n${JSON.stringify(toCamelCase(data), null, 2)}`,
+              },
+            ],
+          };
+        },
+      },
 
-  server.registerTool(
-    "framestudio_create_studio_library_entry",
-    {
-      title: "Add to Studio Library",
-      description: `Put a find on the Library shelf: a repo, library, site, tool or article, with what it is (summary) and why it is here (note). The URL is repaired from a bare domain and refused if it is an unsafe scheme. Refuses to add a second card for the same address or the same title unless allowDuplicate is set.`,
-      inputSchema: CreateStudioLibraryEntrySchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        const title = params.title.trim();
-        if (!title) throw new Error("A library entry needs a title - the name someone would recognise.");
+      "doc.delete": {
+        summary: "Delete a document permanently (no archive column)",
+        schema: DeleteStudioDocSchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof DeleteStudioDocSchema>;
+          const db = await getDb();
+          const doc = await loadDoc(db, p.doc);
+          const { error } = await db.from("studio_docs").delete().eq("id", doc.id);
+          if (error) throw error;
+          return { content: [{ type: "text", text: `Deleted "${doc.title}" (${doc.slug}).` }] };
+        },
+      },
 
-        const url = safeExternalUrl(params.url);
-        if (!url) {
-          throw new Error(
-            `"${params.url}" is not an address this app will link to. Something like https://sileo.dev works.`
-          );
-        }
-
-        if (!params.allowDuplicate) {
-          const existing = await findLibraryDuplicate(db, { title, url });
-          if (existing) {
+      "asset.create": {
+        summary: "Record a brand asset (a studio-brand path or an external URL)",
+        schema: CreateStudioAssetSchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof CreateStudioAssetSchema>;
+          const db = await getDb();
+          if (!p.storagePath && !p.externalUrl) {
             throw new Error(
-              `That find is already on the shelf as "${existing.title}" (${existing.url}). Update that card with framestudio_update_studio_library_entry instead, or pass allowDuplicate: true if this really is a second entry.`
+              "Give either storagePath (in the studio-brand bucket) or externalUrl - an asset row with neither cannot be downloaded."
             );
           }
-        }
 
-        const { data, error } = await db
-          .from("studio_library")
-          .insert({
-  
-            added_by: await actorId(),
-            updated_by: await actorId(),
-            title,
-            url,
-            kind: params.kind ?? "site",
-            status: params.status ?? "worth",
-            summary: params.summary ?? null,
-            note: params.note ?? null,
-            tags: parseTags(params.tags),
-          })
-          .select()
-          .single();
-        if (error) throw error;
+          const { data, error } = await db
+            .from("studio_assets")
+            .insert({
+              created_by: await actorId(),
+              updated_by: await actorId(),
+              name: p.name,
+              kind: p.kind ?? "logo",
+              variant: p.variant ?? null,
+              format: p.format ?? "png",
+              storage_path: p.storagePath ?? null,
+              external_url: p.externalUrl ?? null,
+              description: p.description ?? null,
+              sort_order: p.sortOrder ?? 0,
+            })
+            .select()
+            .single();
+          if (error) throw error;
 
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Added "${title}" to the Library.\n\n${JSON.stringify(toCamelCase(data), null, 2)}`,
-            },
-          ],
-        };
-      } catch (e) {
-        return { content: [{ type: "text", text: handleError(e) }] };
-      }
-    }
-  );
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Brand asset recorded: ${p.name}.\n\n${JSON.stringify(toCamelCase(data), null, 2)}`,
+              },
+            ],
+          };
+        },
+      },
 
-  server.registerTool(
-    "framestudio_update_studio_library_entry",
-    {
-      title: "Update Studio Library Entry",
-      description: `Edit a Library entry - move it from "worth" to "using" once it is actually in the stack, fix a summary, add tags, or record a pass with the reason in the note. Accepts a UUID or the exact title. Only pass what changes.`,
-      inputSchema: UpdateStudioLibraryEntrySchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        const before = await loadLibraryEntry(db, params.entry);
-        const beforeId = String(before.id);
+      "link.create": {
+        summary: "Record a site or external place the studio runs on",
+        schema: CreateStudioLinkSchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof CreateStudioLinkSchema>;
+          const db = await getDb();
+          if (!/^https?:\/\//i.test(p.url)) {
+            throw new Error(`"${p.url}" is not a full URL. Add the scheme, e.g. https://framestudio.co.ke.`);
+          }
 
-        const patch: Record<string, unknown> = {
-          updated_by: await actorId(),
-          // No trigger stamps this - the dashboard writes it on every save, and
-          // the shelf is ordered by created_at, so this is provenance not sorting.
-          updated_at: new Date().toISOString(),
-        };
+          const { data, error } = await db
+            .from("studio_links")
+            .insert({
+              created_by: await actorId(),
+              updated_by: await actorId(),
+              label: p.label,
+              url: p.url,
+              description: p.description ?? null,
+              kind: p.kind ?? "internal",
+              icon: p.icon ?? "site",
+              sort_order: p.sortOrder ?? 0,
+            })
+            .select()
+            .single();
+          if (error) throw error;
 
-        if (params.title !== undefined) {
-          const title = params.title.trim();
-          if (!title) throw new Error("A library entry needs a title.");
-          patch.title = title;
-        }
-        if (params.url !== undefined) {
-          const url = safeExternalUrl(params.url);
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Studio link recorded: ${p.label}.\n\n${JSON.stringify(toCamelCase(data), null, 2)}`,
+              },
+            ],
+          };
+        },
+      },
+
+      "library.create": {
+        summary: "Put a find on the Library shelf (refuses an obvious duplicate)",
+        schema: CreateStudioLibraryEntrySchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof CreateStudioLibraryEntrySchema>;
+          const db = await getDb();
+          const title = p.title.trim();
+          if (!title) throw new Error("A library entry needs a title - the name someone would recognise.");
+
+          const url = safeExternalUrl(p.url);
           if (!url) {
             throw new Error(
-              `"${params.url}" is not an address this app will link to. Something like https://sileo.dev works.`
+              `"${p.url}" is not an address this app will link to. Something like https://sileo.dev works.`
             );
           }
-          patch.url = url;
-        }
-        if (params.kind !== undefined) patch.kind = params.kind;
-        if (params.status !== undefined) patch.status = params.status;
-        if (params.summary !== undefined) patch.summary = params.summary;
-        if (params.note !== undefined) patch.note = params.note;
-        if (params.tags !== undefined) patch.tags = parseTags(params.tags);
 
-        // Warn rather than block: the dashboard lets one find wear two cards
-        // ("Sileo" the library and "Sileo" its docs page) and the tool shouldn't
-        // be stricter than the page it writes to.
-        let duplicateNote = "";
-        if (patch.title !== undefined || patch.url !== undefined) {
-          const duplicate = await findLibraryDuplicate(
-            db,
-            {
-              title: (patch.title ?? before.title) as string,
-              url: (patch.url ?? before.url) as string,
-            },
-            beforeId
-          );
-          if (duplicate) {
-            duplicateNote = `\n\nNote: "${duplicate.title}" already points at the same find (${duplicate.url}).`;
+          if (!p.allowDuplicate) {
+            const existing = await findLibraryDuplicate(db, { title, url });
+            if (existing) {
+              throw new Error(
+                `That find is already on the shelf as "${existing.title}" (${existing.url}). Update that card with action library.update instead, or pass allowDuplicate: true if this really is a second entry.`
+              );
+            }
           }
-        }
 
-        const { data, error } = await db
-          .from("studio_library")
-          .update(patch)
-          .eq("id", beforeId)
-          
-          .select()
-          .single();
-        if (error) throw error;
+          const { data, error } = await db
+            .from("studio_library")
+            .insert({
+              added_by: await actorId(),
+              updated_by: await actorId(),
+              title,
+              url,
+              kind: p.kind ?? "site",
+              status: p.status ?? "worth",
+              summary: p.summary ?? null,
+              note: p.note ?? null,
+              tags: parseTags(p.tags),
+            })
+            .select()
+            .single();
+          if (error) throw error;
 
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Updated "${data.title}" on the Library.${duplicateNote}\n\n${JSON.stringify(toCamelCase(data), null, 2)}`,
-            },
-          ],
-        };
-      } catch (e) {
-        return { content: [{ type: "text", text: handleError(e) }] };
-      }
-    }
-  );
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Added "${title}" to the Library.\n\n${JSON.stringify(toCamelCase(data), null, 2)}`,
+              },
+            ],
+          };
+        },
+      },
+
+      "library.update": {
+        summary: "Edit a find: move worth -> using, add the pass reason, fix a summary",
+        schema: UpdateStudioLibraryEntrySchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof UpdateStudioLibraryEntrySchema>;
+          const db = await getDb();
+          const before = await loadLibraryEntry(db, p.entry);
+
+          const patch: Record<string, unknown> = {
+            updated_by: await actorId(),
+            // No trigger stamps this - the dashboard writes it on every save, and
+            // the shelf is ordered by created_at, so this is provenance not sorting.
+            updated_at: new Date().toISOString(),
+          };
+
+          if (p.title !== undefined) {
+            const title = p.title.trim();
+            if (!title) throw new Error("A library entry needs a title.");
+            patch.title = title;
+          }
+          if (p.url !== undefined) {
+            const url = safeExternalUrl(p.url);
+            if (!url) {
+              throw new Error(
+                `"${p.url}" is not an address this app will link to. Something like https://sileo.dev works.`
+              );
+            }
+            patch.url = url;
+          }
+          if (p.kind !== undefined) patch.kind = p.kind;
+          if (p.status !== undefined) patch.status = p.status;
+          if (p.summary !== undefined) patch.summary = p.summary;
+          if (p.note !== undefined) patch.note = p.note;
+          if (p.tags !== undefined) patch.tags = parseTags(p.tags);
+
+          const { data, error } = await db
+            .from("studio_library")
+            .update(patch)
+            .eq("id", before.id as string)
+            .select()
+            .single();
+          if (error) throw error;
+
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Updated "${data.title}" (${data.status}).\n\n${JSON.stringify(toCamelCase(data), null, 2)}`,
+              },
+            ],
+          };
+        },
+      },
+    },
+  });
 }

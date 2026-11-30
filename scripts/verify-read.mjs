@@ -134,11 +134,15 @@ const json = (t) => JSON.parse(t);
   const c2 = new Client({ name: "lean", version: "0" });
   await c2.connect(y);
   const after = (await c2.listTools()).tools;
-  const bytesBefore = JSON.stringify({ tools: before }).length;
   const bytesAfter = JSON.stringify({ tools: after }).length;
-  check("FS_COMPAT=0 drops the superseded read tools",
-    after.length < before.length && !after.some((t) => t.name === "framestudio_list_blogs"),
-    `${before.length} -> ${after.length} tools, ${Math.round(bytesBefore / 1024)}KB -> ${Math.round(bytesAfter / 1024)}KB`);
+  // The per-table read tools are gone outright now, so there is nothing left to
+  // hide behind FS_COMPAT. What matters is that no list_*/get_* tool is back.
+  const leftovers = after.filter(
+    (t) => /^framestudio_list_/.test(t.name) || (/^framestudio_get_/.test(t.name) && t.name !== "framestudio_get_job")
+  );
+  check("no per-table list/get tools remain on the surface",
+    leftovers.length === 0,
+    `${after.length} tools, ${Math.round(bytesAfter / 1024)}KB${leftovers.length ? `, back: ${leftovers.map((t) => t.name).join(", ")}` : ""}`);
   check("find/get/today survive the cut",
     ["framestudio_find", "framestudio_get", "framestudio_today"].every((n) => after.some((t) => t.name === n)));
   await c2.close();
