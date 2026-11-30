@@ -48,6 +48,17 @@ export function handleError(error: unknown): string {
   if (error instanceof Error) {
     return `Error: ${error.message}`;
   }
+  // PostgREST errors are plain objects, not Error instances, so `String()` on
+  // them yields the useless "[object Object]" — which is how a NOT NULL
+  // violation on every focus-item insert went unnoticed. Surface the fields.
+  if (error && typeof error === "object") {
+    const e = error as { message?: string; details?: string; hint?: string; code?: string };
+    const parts = [e.message ?? "Unknown database error"];
+    if (e.code) parts.push(`(code ${e.code})`);
+    if (e.details) parts.push(`— ${e.details}`);
+    if (e.hint) parts.push(`Hint: ${e.hint}`);
+    return `Error: ${parts.join(" ")}`;
+  }
   return `Error: ${String(error)}`;
 }
 

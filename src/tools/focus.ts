@@ -48,6 +48,12 @@ export function registerFocusTools(server: McpServer) {
         const row = toSnakeCase({
           ...params,
           userId: AUTH_USER_ID,
+          // workspace_id is NOT NULL DEFAULT current_workspace(), and that
+          // function reads auth.uid() — which is NULL under the secret key, so
+          // the default evaluates to NULL and the insert fails on the NOT NULL
+          // constraint. Set it explicitly; the owner's workspace is their own
+          // id (there is no workspaces table).
+          workspaceId: AUTH_USER_ID,
           completed: isDone,
           // Mirror the dashboard's normalizeTaskData: completed_at tracks WHEN a
           // task was finished (weekly completion chart reads it).
