@@ -479,10 +479,37 @@ a refused filter naming the legal ones, and the lean surface dropping exactly th
 24 names with no ghosts. `npm test` grew to 17 (the superseded list is checked
 against the real surface, so a typo cannot leave a tool behind).
 
-**Still open:** 95 tools is not 14. The remaining weight is the write side —
-`studio` alone registers 12 tools, `pricing` 6, `jobs` 8 — which is Phase 3, and
-the token target (<4k) depends on it. `team.ts` still re-implements
-`team_permissions()` in TypeScript.
+**Phase 3a — write surface. Done 2026-11-30.**
+
+Jobs (6 tools), invoices (3), clients (3) and focus (4) collapsed into one tool
+each with an `action`: 95 → 83 tools, 82KB → 78KB, 19.5k tokens.
+
+- `framestudio_job` — create / update / assign / status / comment / criteria
+- `framestudio_invoice` — create / update / payment (the money path, unchanged)
+- `framestudio_client` — create / update / delete
+- `framestudio_focus` — create / update / status / delete
+
+The flat-schema decision is the interesting part: a discriminated union
+validates well but renders as an empty JSON Schema, so the model would see a
+parameterless tool. Each action is re-validated against its own strict schema
+instead, which keeps the good errors ("create — title: Required",
+"nonsense does not belong to action create").
+
+Two collisions found while converting, both fixed:
+  - `UpdateJobCriteriaSchema` used `action` for its own sub-verb, which the
+    tool-level `action` shadows. It is `operation` now.
+  - the phase-0/read verification scripts still called deleted tool names, so
+    they were rewritten against the new surface rather than deleted.
+
+Verified: `scripts/verify-writes.mjs` 21/21 — every action exercised against the
+real database and removed again (job create/update/criteria/comment/status +
+delete, client create/update/delete, focus create/status/delete, invoice
+create/update + the paid guard), plus the validation contract at the door.
+
+**Not done:** keel (25 tools across five files), studio (12),
+blogs+portfolio (10), team (6), timers/craftbook/diagrams (11), pricing (6).
+That is where the remaining ~19.5k tokens of definition live; converting them
+on the same pattern is Phase 3b. The <4k token target needs it.
 
 
 **Phase 0 — stop the bleeding (½ day). Patch v0.2 on the current surface.**

@@ -3,6 +3,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { createClient } from "@supabase/supabase-js";
 import { flagFailures, dropTools } from "../dist/lib/result.js";
 import { SUPERSEDED_BY_READ } from "../dist/lib/superseded.js";
 
@@ -40,22 +41,31 @@ const call = async (name, args) => {
 };
 const json = (t) => JSON.parse(t);
 
-// 1. find replaces the per-table list, with the same rows
+// 1. find answers what the per-table list tools used to, checked against the
+//    database itself rather than against a tool that no longer exists.
 {
-  const old = json((await call("framestudio_list_clients", {})).text).map((r) => r.id).sort();
-  const now = json((await call("framestudio_find", { type: "client" })).text).map((r) => r.id).sort();
-  check("find client returns the same clients as list_clients",
-    JSON.stringify(old) === JSON.stringify(now), `${old.length} vs ${now.length}`);
+  const admin = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SECRET_KEY);
+  const countIn = async (table, scope) => {
+    let q = admin.from(table).select("id", { count: "exact", head: true });
+    if (scope) q = q.eq(scope.column, scope.value);
+    const { count, error } = await q;
+    if (error) throw error;
+    return count;
+  };
+  const OWNER = "3c758dfd-8bb0-4654-8d30-3ca8225a0381";
 
-  const oldInv = json((await call("framestudio_list_invoices", {})).text).map((r) => r.id).sort();
-  const newInv = json((await call("framestudio_find", { type: "invoice" })).text).map((r) => r.id).sort();
-  check("find invoice returns the same invoices", JSON.stringify(oldInv) === JSON.stringify(newInv),
-    `${oldInv.length} vs ${newInv.length}`);
+  const clients = json((await call("framestudio_find", { type: "client", limit: 200 })).text);
+  check("find client returns every client the database holds",
+    clients.length === (await countIn("clients")), `${clients.length} rows`);
 
-  const oldFocus = json((await call("framestudio_list_focus_items", {})).text).map((r) => r.id).sort();
-  const newFocus = json((await call("framestudio_find", { type: "focus" })).text).map((r) => r.id).sort();
-  check("find focus (personal scope) returns the same tasks",
-    JSON.stringify(oldFocus) === JSON.stringify(newFocus), `${oldFocus.length} vs ${newFocus.length}`);
+  const invoices = json((await call("framestudio_find", { type: "invoice", limit: 200 })).text);
+  check("find invoice returns every invoice", invoices.length === (await countIn("invoices")),
+    `${invoices.length} rows`);
+
+  const focus = json((await call("framestudio_find", { type: "focus", limit: 200 })).text);
+  check("find focus returns the owner's board",
+    focus.length === (await countIn("focus_items", { column: "user_id", value: OWNER })),
+    `${focus.length} rows`);
 
   const unread = await call("framestudio_find", { type: "notification", unread: true, limit: 5 });
   check("find notification unread=true answers without error", !unread.isError, unread.text.slice(0, 60));
@@ -137,7 +147,7 @@ const json = (t) => JSON.parse(t);
   const bytesBefore = JSON.stringify({ tools: before }).length;
   const bytesAfter = JSON.stringify({ tools: after }).length;
   check("FS_COMPAT=0 drops the superseded read tools",
-    after.length < before.length && !after.some((t) => t.name === "framestudio_list_clients"),
+    after.length < before.length && !after.some((t) => t.name === "framestudio_list_blogs"),
     `${before.length} -> ${after.length} tools, ${Math.round(bytesBefore / 1024)}KB -> ${Math.round(bytesAfter / 1024)}KB`);
   check("find/get/today survive the cut",
     ["framestudio_find", "framestudio_get", "framestudio_today"].every((n) => after.some((t) => t.name === n)));

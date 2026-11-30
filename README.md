@@ -135,6 +135,34 @@ Some tools deliberately survive the cut because `find`/`get` do not do their job
 capabilities), `list_roles`, `list_studio_links`, `search_all`, and
 `dashboard_summary`.
 
+## The write surface is one tool per domain
+
+`framestudio_job`, `framestudio_invoice`, `framestudio_client` and
+`framestudio_focus` each carry an `action` instead of being six or four separate
+tools. Choosing between `create_job` and `update_job` and `assign_job` was a
+decision the model had to make before it had a brief in hand.
+
+The shape is a **flat object with an `action` enum**, not a discriminated union.
+A union validates correctly but the SDK converts it to an empty JSON Schema, so
+the model sees a tool with no parameters at all — verified over a round trip,
+not assumed. A flat schema keeps every field visible; each action is then
+re-validated against its own `.strict()` schema before it runs, so
+
+```
+{ action: "create" }                    -> Error: create — title: Required
+{ action: "create", nonsense: 1 }       -> refused, unrecognized key
+{ action: "status", job: "JB-9999" }    -> Error: No job matches "JB-9999"
+```
+
+one field cannot carry two meanings: `framestudio_job` action `criteria` takes
+`operation` (`add` / `tick` / `untick` / `remove` / `replace`), because `action`
+is already the tool's own verb.
+
+Adding a domain is `registerDomain(server, { name, title, description, actions })`
+in `src/lib/actions.ts`. Each action is `{ summary, schema, run }`, where `schema`
+is the strict object the old per-verb tool accepted — reuse it rather than
+writing a new one, so validation and error messages do not fork.
+
 ## Adding a tool
 
 1. Add the schema to `schemas.ts` — object-level `.strict()` on, sensible

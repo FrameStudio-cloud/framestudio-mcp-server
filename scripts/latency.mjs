@@ -9,7 +9,7 @@ const mods = [
   ["clients", "registerClientTools"], ["finances", "registerFinanceTools"],
   ["analytics", "registerAnalyticsTools"], ["search", "registerSearchTools"],
   ["jobs", "registerJobTools"], ["keel", "registerKeelTools"],
-  ["studio", "registerStudioTools"], ["pricing", "registerPricingTools"],
+  ["studio", "registerStudioTools"], ["pricing", "registerPricingTools"], ["read", "registerReadTools"],
   ["team", "registerTeamTools"], ["focus", "registerFocusTools"],
 ];
 
@@ -21,15 +21,15 @@ const client = new Client({ name: "lat", version: "0" });
 await client.connect(b);
 
 const probes = [
-  ["small read", "framestudio_list_clients", { limit: 5 }],
+  ["find clients", "framestudio_find", { type: "client", limit: 5 }],
   ["headline read", "framestudio_dashboard_summary", {}],
-  ["cross-domain search", "framestudio_search_all", { query: "a" }],
-  ["list jobs", "framestudio_list_jobs", { limit: 10 }],
-  ["list pricing", "framestudio_list_pricing", {}],
+  ["cross-domain search", "framestudio_search_all", { query: "co" }],
+  ["find jobs", "framestudio_find", { type: "job", limit: 10 }],
+  ["find pricing", "framestudio_find", { type: "price" }],
   ["list keel shops", "framestudio_list_keel_shops", {}],
-  ["list team", "framestudio_list_team", {}],
-  ["list studio library", "framestudio_list_studio_library", {}],
-  ["list focus", "framestudio_list_focus_items", {}],
+  ["find team", "framestudio_find", { type: "team" }],
+  ["find library", "framestudio_find", { type: "library" }],
+  ["today", "framestudio_today", {}],
 ];
 
 console.log("call".padEnd(24), "ms".padStart(7), "reply bytes".padStart(12));

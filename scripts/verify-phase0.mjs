@@ -12,7 +12,7 @@ const mods = [
   ["clients", "registerClientTools"], ["search", "registerSearchTools"],
   ["finances", "registerFinanceTools"], ["analytics", "registerAnalyticsTools"],
   ["blogs", "registerBlogTools"], ["portfolio", "registerPortfolioTools"],
-  ["jobs", "registerJobTools"],
+  ["jobs", "registerJobTools"], ["read", "registerReadTools"],
 ];
 for (const [f, fn] of mods) (await import(`../dist/tools/${f}.js`))[fn](server);
 
@@ -35,15 +35,15 @@ async function call(name, args) {
 
 // 1. isError: a failure must be reported as a failure
 {
-  const r = await call("framestudio_assign_job", { job: "JB-9999", assignee: "nobody" });
+  const r = await call("framestudio_job", { action: "assign", job: "JB-9999", assignee: "nobody" });
   check("a refused guarded write sets isError", r.isError, r.text.slice(0, 120));
 }
 
 // 2. Search: a comma and a paren are text, not filter grammar
 {
-  const comma = await call("framestudio_list_clients", { search: "Kariuki, John" });
+  const comma = await call("framestudio_find", { type: "client", search: "Kariuki, John" });
   check("search with a comma no longer fails", !comma.isError, comma.text.slice(0, 80));
-  const paren = await call("framestudio_list_clients", { search: "Acme (K) Ltd" });
+  const paren = await call("framestudio_find", { type: "client", search: "Acme (K) Ltd" });
   check("search with a paren no longer errors", !paren.isError, paren.text.slice(0, 80));
   const all = await call("framestudio_search_all", { query: "Acme, Ltd" });
   check("search_all with a comma no longer fails", !all.isError, all.text.slice(0, 80));
@@ -59,8 +59,8 @@ async function call(name, args) {
 
 // 4. Money: status=paid can no longer bypass the payment path
 {
-  const r = await call("framestudio_update_invoice", { id: "00000000-0000-0000-0000-000000000000", status: "paid" });
-  check("update_invoice refuses status=paid", r.isError && /record_invoice_payment/.test(r.text), r.text.slice(0, 160));
+  const r = await call("framestudio_invoice", { action: "update", id: "00000000-0000-0000-0000-000000000000", status: "paid" });
+  check("invoice.update refuses status=paid", r.isError && /action "payment"/.test(r.text), r.text.slice(0, 160));
 }
 
 // 5. Money: the RPC is reachable with this credential (a rejected amount proves
@@ -100,9 +100,9 @@ async function call(name, args) {
 
 // 7. Invoice list is a list: no items blob, and a balance per row
 {
-  const r = await call("framestudio_list_invoices", { limit: 3 });
+  const r = await call("framestudio_find", { type: "invoice", limit: 3 });
   const rows = JSON.parse(r.text);
-  check("list_invoices returns balanceDue and drops items",
+  check("find invoice returns balanceDue and drops items",
     Array.isArray(rows) && rows.every((x) => "balanceDue" in x && !("items" in x)),
     `${r.text.length} bytes for ${rows.length} rows`);
 }

@@ -1,121 +1,67 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { z } from "zod";
 import { getDb } from "../supabase.js";
 import {
-  ListClientsSchema,
-  GetClientSchema,
   CreateClientSchema,
   UpdateClientSchema,
   DeleteClientSchema,
 } from "../schemas.js";
-import { toCamelCase, toSnakeCase, handleError } from "../utils.js";
-import { searchTerm } from "../lib/filter.js";
+import { toCamelCase, toSnakeCase } from "../utils.js";
+import { registerDomain } from "../lib/actions.js";
 
+/**
+ * Clients: the directory the rest of the dashboard hangs off. Listing is
+ * `framestudio_find type=client`; this is the write side.
+ */
 export function registerClientTools(server: McpServer) {
-  server.registerTool(
-    "framestudio_list_clients",
-    {
-      title: "List Clients",
-      description: `List all clients from the FrameStudio dashboard. Supports search by name/business and filtering by pipeline stage.
+  registerDomain(server, {
+    name: "framestudio_client",
+    title: "Client",
+    description: `The studio's client records. One row per client: contact, links, pipeline stage, project status and value. Invoices and payments are separate records that reference a client by name, so deleting a client does not delete its money.`,
+    actions: {
+      create: {
+        summary: "Add a client to the directory",
+        schema: CreateClientSchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof CreateClientSchema>;
+          const db = await getDb();
+          const row = toSnakeCase(p);
+          const { data, error } = await db.from("clients").insert(row).select().single();
+          if (error) throw error;
+          return {
+            content: [{ type: "text", text: `Client created:\n${JSON.stringify(toCamelCase(data), null, 2)}` }],
+          };
+        },
+      },
 
-Returns: Array of client objects with fields: id, name, business, email, phone, whatsapp, liveUrl, projectStatus, invoiceStatus, projectValue, stage, notes.`,
-      inputSchema: ListClientsSchema,
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        let query = db.from("clients").select("*");
-        if (params.search) {
-          // A comma or a paren is PostgREST grammar, not text: "Kariuki, John"
-          // used to fail with PGRST100 and "Acme (K) Ltd" returned nothing.
-          const term = searchTerm(params.search);
-          if (term) {
-            query = query.or(`name.ilike.%${term}%,business.ilike.%${term}%`);
-          }
-        }
-        if (params.stage) {
-          query = query.eq("stage", params.stage);
-        }
-        query = query.range(params.offset, params.offset + params.limit - 1);
-        const { data, error } = await query;
-        if (error) throw error;
-        return { content: [{ type: "text", text: JSON.stringify(toCamelCase(data), null, 2) }] };
-      } catch (e) { return { content: [{ type: "text", text: handleError(e) }] }; }
-    }
-  );
+      update: {
+        summary: "Change a client's fields, including pipeline stage",
+        schema: UpdateClientSchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof UpdateClientSchema>;
+          const db = await getDb();
+          const { id, ...rest } = p;
+          if (Object.keys(rest).length === 0) throw new Error("Nothing to change: pass at least one field.");
+          const row = toSnakeCase(rest);
+          const { data, error } = await db.from("clients").update(row).eq("id", id).select().single();
+          if (error) throw error;
+          return {
+            content: [{ type: "text", text: `Client updated:\n${JSON.stringify(toCamelCase(data), null, 2)}` }],
+          };
+        },
+      },
 
-  server.registerTool(
-    "framestudio_get_client",
-    {
-      title: "Get Client",
-      description: "Get a single client by ID with all fields.",
-      inputSchema: GetClientSchema,
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+      delete: {
+        summary: "Delete a client profile permanently (invoices are kept)",
+        schema: DeleteClientSchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof DeleteClientSchema>;
+          const db = await getDb();
+          const { error } = await db.from("clients").delete().eq("id", p.id);
+          if (error) throw error;
+          return { content: [{ type: "text", text: `Client ${p.id} deleted.` }] };
+        },
+      },
     },
-    async (params) => {
-      try {
-        const db = await getDb();
-        const { data, error } = await db.from("clients").select("*").eq("id", params.id).single();
-        if (error) throw error;
-        return { content: [{ type: "text", text: JSON.stringify(toCamelCase(data), null, 2) }] };
-      } catch (e) { return { content: [{ type: "text", text: handleError(e) }] }; }
-    }
-  );
-
-  server.registerTool(
-    "framestudio_create_client",
-    {
-      title: "Create Client",
-      description: "Add a new client to the FrameStudio dashboard.",
-      inputSchema: CreateClientSchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        const row = toSnakeCase(params);
-        const { data, error } = await db.from("clients").insert(row).select().single();
-        if (error) throw error;
-        return { content: [{ type: "text", text: `Client created:\n${JSON.stringify(toCamelCase(data), null, 2)}` }] };
-      } catch (e) { return { content: [{ type: "text", text: handleError(e) }] }; }
-    }
-  );
-
-  server.registerTool(
-    "framestudio_update_client",
-    {
-      title: "Update Client",
-      description: "Update an existing client. Only pass fields you want to change.",
-      inputSchema: UpdateClientSchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        const { id, ...rest } = params;
-        const row = toSnakeCase(rest);
-        const { data, error } = await db.from("clients").update(row).eq("id", id).select().single();
-        if (error) throw error;
-        return { content: [{ type: "text", text: `Client updated:\n${JSON.stringify(toCamelCase(data), null, 2)}` }] };
-      } catch (e) { return { content: [{ type: "text", text: handleError(e) }] }; }
-    }
-  );
-
-  server.registerTool(
-    "framestudio_delete_client",
-    {
-      title: "Delete Client",
-      description: "Permanently delete a client profile. Their invoices and payments are separate records and are not deleted.",
-      inputSchema: DeleteClientSchema,
-      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        const { error } = await db.from("clients").delete().eq("id", params.id);
-        if (error) throw error;
-        return { content: [{ type: "text", text: `Client ${params.id} deleted.` }] };
-      } catch (e) { return { content: [{ type: "text", text: handleError(e) }] }; }
-    }
-  );
+  });
 }

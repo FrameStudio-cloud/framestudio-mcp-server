@@ -46,19 +46,20 @@ const check = (label, ok, detail) => {
 
 // 2. The actor path is reached (this used to fail on configuration)
 {
-  const r = await call("framestudio_assign_job", { job: "JB-9999", assignee: "nobody" });
+  const r = await call("framestudio_job", { action: "assign", job: "JB-9999", assignee: "nobody" });
   check("guarded write reaches the database instead of refusing to start",
     r.isError && /No job matches/i.test(r.text), r.text.slice(0, 120));
 }
 
 // 3. A real write: insert through jobs_guard(), then remove it
 {
-  const created = await call("framestudio_create_job", {
+  const created = await call("framestudio_job", {
+    action: "create",
     title: "MCP actor verification - delete me",
     summary: "Proves the actor path writes a row with a real workspace and number_seq.",
   });
   const ok = !created.isError;
-  check("create_job writes as the bot", ok, created.text.split("\n")[0]);
+  check("job.create writes as the bot", ok, created.text.split("\n")[0]);
 
   const id = (created.text.match(/"id":\s*"([0-9a-f-]{36})"/) ?? [])[1];
   if (id) {

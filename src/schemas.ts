@@ -1032,10 +1032,13 @@ export const AddJobCommentSchema = z.object({
 
 export const UpdateJobCriteriaSchema = z.object({
   job: z.string().min(1).describe("Job UUID or JB-0007"),
-  action: z.enum(["add", "tick", "untick", "remove", "replace"]),
+  // `operation`, not `action`: the tool that carries this schema already uses
+  // `action` for create/update/assign/status/comment/criteria, and a second
+  // `action` in the same object would be shadowed.
+  operation: z.enum(["add", "tick", "untick", "remove", "replace"]),
   text: z.string().optional().describe("Criterion text (for add, or to find one by text)"),
   id: z.string().optional().describe("Criterion id, the safer way to find one"),
-  items: z.array(z.string().min(1)).optional().describe("Full list of texts, for action=replace"),
+  items: z.array(z.string().min(1)).optional().describe("Full list of texts, for operation=replace"),
 }).strict();
 
 // ── Team access ──────────────────────────────────────────────────────────────
