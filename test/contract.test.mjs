@@ -13,16 +13,16 @@ import { SUPERSEDED_BY_READ } from "../dist/lib/superseded.js";
 // ── Build the whole surface, exactly as index.ts does ───────────────────────
 
 const MODULES = [
-  ["clients", "registerClientTools"], ["focus", "registerFocusTools"], ["blogs", "registerBlogTools"],
+  ["clients", "registerClientTools"], ["focus", "registerFocusTools"],
   ["links", "registerLinkTools"], ["finances", "registerFinanceTools"], ["keel", "registerKeelTools"],
-  ["portfolio", "registerPortfolioTools"], ["notifications", "registerNotificationTools"],
+  ["notifications", "registerNotificationTools"],
   ["announcements", "registerAnnouncementTools"], ["keel_docs", "registerKeelDocTools"],
   ["analytics", "registerAnalyticsTools"], ["search", "registerSearchTools"], ["timers", "registerTimerTools"],
   ["craftbook", "registerCraftbookTools"], ["diagrams", "registerDiagramTools"],
-  ["keel_ops", "registerKeelOpsTools"], ["agents", "registerAgentTools"],
+  ["keel_ops", "registerKeelOpsTools"],
   ["keel_content", "registerKeelContentTools"], ["keel_insights", "registerKeelInsightTools"],
   ["jobs", "registerJobTools"], ["team", "registerTeamTools"], ["studio", "registerStudioTools"],
-  ["pricing", "registerPricingTools"], ["read", "registerReadTools"],
+  ["pricing", "registerPricingTools"], ["content", "registerContentTools"], ["read", "registerReadTools"],
 ];
 
 const server = flagFailures(new McpServer({ name: "test", version: "0" }));

@@ -1,3 +1,4 @@
+import { MODULES as sharedModules } from "./_modules.mjs";
 // Phase 0 verification: every fix proved by a call, none by reading the diff.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -8,13 +9,8 @@ import { flagFailures } from "../dist/lib/result.js";
 // Same wrapper index.ts installs — without it this harness would test a server
 // that reports failures as successes, which is the bug under test.
 const server = flagFailures(new McpServer({ name: "verify", version: "0" }));
-const mods = [
-  ["clients", "registerClientTools"], ["search", "registerSearchTools"],
-  ["finances", "registerFinanceTools"], ["analytics", "registerAnalyticsTools"],
-  ["blogs", "registerBlogTools"], ["portfolio", "registerPortfolioTools"],
-  ["jobs", "registerJobTools"], ["read", "registerReadTools"],
-];
-for (const [f, fn] of mods) (await import(`../dist/tools/${f}.js`))[fn](server);
+const MODULES = sharedModules;
+for (const [file, fn] of MODULES) (await import(`../dist/tools/${file}.js`))[fn](server);
 
 const [a, b] = InMemoryTransport.createLinkedPair();
 await server.connect(a);
@@ -83,10 +79,12 @@ async function call(name, args) {
 //    actor existed) - which is why the first version of this script left a
 //    published post behind when the fix landed. It now cleans up after itself.
 {
-  const created = await call("framestudio_create_blog", {
-    title: "phase0 verification probe", site: "framestudio",
+  const created = await call("framestudio_content", {
+    action: "blog.create",
+    title: "phase0 verification probe",
+    site: "framestudio",
   });
-  check("create_blog writes a draft as the actor", !created.isError, created.text.split("\n")[0].slice(0, 120));
+  check("content blog.create writes a draft as the actor", !created.isError, created.text.split("\n")[0].slice(0, 120));
 
   const id = (created.text.match(/"id":\s*"([0-9a-f-]{36})"/) ?? [])[1];
   if (id) {

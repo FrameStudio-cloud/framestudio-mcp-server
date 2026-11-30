@@ -1,15 +1,16 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { z } from "zod";
 import { getDb } from "../supabase.js";
-import {
-  ListDiagramsSchema,
-  GetDiagramSchema,
-  UpsertDiagramSchema,
-} from "../schemas.js";
-import { toCamelCase, handleError } from "../utils.js";
+import { UpsertDiagramSchema } from "../schemas.js";
+import { toCamelCase } from "../utils.js";
+import { registerDomain } from "../lib/actions.js";
 
 function toDiagram(row: Record<string, unknown>) {
   const c = toCamelCase(row) as {
-    diagramId: string; name: string; description: string; diagramType: string;
+    diagramId: string;
+    name: string;
+    description: string;
+    diagramType: string;
     data?: { tables?: unknown[]; relationships?: unknown[]; zoom?: number; projectRef?: string | null };
   };
   return {
@@ -24,100 +25,62 @@ function toDiagram(row: Record<string, unknown>) {
   };
 }
 
+/**
+ * Schema diagrams: the flow editor's saved graphs. Reading is
+ * `framestudio_find type=diagram` (metadata) or `framestudio_get type=diagram`
+ * with the natural key or name (full tables + relationships).
+ */
 export function registerDiagramTools(server: McpServer) {
-  server.registerTool(
-    "framestudio_list_schema_diagrams",
-    {
-      title: "List Schema Diagrams",
-      description: "List saved database/flow diagrams (metadata + structure). Filter by diagram type.",
-      inputSchema: ListDiagramsSchema,
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        let query = db.from("schema_diagrams").select("*");
-        if (params.diagramType) query = query.eq("diagram_type", params.diagramType);
-        query = query.order("updated_at", { ascending: false }).range(params.offset, params.offset + params.limit - 1);
-        const { data, error } = await query;
-        if (error) throw error;
-        return { content: [{ type: "text", text: JSON.stringify((data || []).map(toDiagram), null, 2) }] };
-      } catch (e) { return { content: [{ type: "text", text: handleError(e) }] }; }
-    }
-  );
-
-  server.registerTool(
-    "framestudio_get_schema_diagram",
-    {
-      title: "Get Schema Diagram",
-      description: "Get a single diagram by its natural key (diagramId, e.g. framestudio-db) with full tables + relationships.",
-      inputSchema: GetDiagramSchema,
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        const { data, error } = await db
-          .from("schema_diagrams")
-          .select("*")
-          
-          .eq("diagram_id", params.diagramId)
-          .single();
-        if (error) throw error;
-        return { content: [{ type: "text", text: JSON.stringify(toDiagram(data), null, 2) }] };
-      } catch (e) { return { content: [{ type: "text", text: handleError(e) }] }; }
-    }
-  );
-
-  server.registerTool(
-    "framestudio_upsert_schema_diagram",
-    {
-      title: "Upsert Schema Diagram",
-      description:
-        "Create or overwrite a diagram by its natural key (diagramId). Mirrors the dashboard's upsertDiagram — updates the existing row if the diagramId is already saved.",
-      inputSchema: UpsertDiagramSchema,
-      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        const record = {
-          
-          diagram_id: params.diagramId,
-          name: params.name,
-          description: params.description,
-          diagram_type: params.diagramType,
-          data: {
-            tables: params.tables,
-            relationships: params.relationships,
-            zoom: params.zoom,
-            projectRef: params.projectRef ?? null,
-          },
-        };
-        const { data: existing, error: findErr } = await db
-          .from("schema_diagrams")
-          .select("id")
-          
-          .eq("diagram_id", params.diagramId)
-          .maybeSingle();
-        if (findErr) throw findErr;
-        let saved: unknown;
-        if (existing) {
-          const { data, error } = await db
+  registerDomain(server, {
+    name: "framestudio_diagram",
+    title: "Schema Diagram",
+    description: `Saved database / flow diagrams, keyed by a natural key like "framestudio-db". Saving is an upsert: the same key overwrites in place, the way the dashboard's editor does.`,
+    actions: {
+      save: {
+        summary: "Create or overwrite a diagram by its natural key",
+        schema: UpsertDiagramSchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof UpsertDiagramSchema>;
+          const db = await getDb();
+          const record = {
+            diagram_id: p.diagramId,
+            name: p.name,
+            description: p.description,
+            diagram_type: p.diagramType,
+            data: {
+              tables: p.tables,
+              relationships: p.relationships,
+              zoom: p.zoom,
+              projectRef: p.projectRef ?? null,
+            },
+          };
+          const { data: existing, error: findErr } = await db
             .from("schema_diagrams")
-            .update({ ...record, updated_at: new Date().toISOString() })
-            .eq("id", (existing as { id: string }).id)
-            .select()
-            .single();
+            .select("id")
+            .eq("diagram_id", p.diagramId)
+            .maybeSingle();
+          if (findErr) throw findErr;
+
+          const { data, error } = existing
+            ? await db
+                .from("schema_diagrams")
+                .update({ ...record, updated_at: new Date().toISOString() })
+                .eq("id", (existing as { id: string }).id)
+                .select()
+                .single()
+            : await db.from("schema_diagrams").insert(record).select().single();
           if (error) throw error;
-          saved = data;
-        } else {
-          const { data, error } = await db.from("schema_diagrams").insert(record).select().single();
-          if (error) throw error;
-          saved = data;
-        }
-        return { content: [{ type: "text", text: `Diagram saved:\n${JSON.stringify(toDiagram(saved as Record<string, unknown>), null, 2)}` }] };
-      } catch (e) { return { content: [{ type: "text", text: handleError(e) }] }; }
-    }
-  );
+
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Diagram ${existing ? "updated" : "created"}:\n${JSON.stringify(toDiagram(data as Record<string, unknown>), null, 2)}`,
+              },
+            ],
+          };
+        },
+      },
+    },
+  });
 }

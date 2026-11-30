@@ -1,3 +1,4 @@
+import { MODULES as sharedModules } from "./_modules.mjs";
 // Phase 2 verification: the three read tools must answer what the tools they
 // replace answered, and must refuse a filter they cannot honour.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -7,21 +8,10 @@ import { createClient } from "@supabase/supabase-js";
 import { flagFailures, dropTools } from "../dist/lib/result.js";
 import { SUPERSEDED_BY_READ } from "../dist/lib/superseded.js";
 
-const mods = [
-  ["clients", "registerClientTools"], ["focus", "registerFocusTools"], ["blogs", "registerBlogTools"],
-  ["links", "registerLinkTools"], ["finances", "registerFinanceTools"], ["keel", "registerKeelTools"],
-  ["portfolio", "registerPortfolioTools"], ["notifications", "registerNotificationTools"],
-  ["announcements", "registerAnnouncementTools"], ["keel_docs", "registerKeelDocTools"],
-  ["analytics", "registerAnalyticsTools"], ["search", "registerSearchTools"], ["timers", "registerTimerTools"],
-  ["craftbook", "registerCraftbookTools"], ["diagrams", "registerDiagramTools"],
-  ["keel_ops", "registerKeelOpsTools"], ["agents", "registerAgentTools"],
-  ["keel_content", "registerKeelContentTools"], ["keel_insights", "registerKeelInsightTools"],
-  ["jobs", "registerJobTools"], ["team", "registerTeamTools"], ["studio", "registerStudioTools"],
-  ["pricing", "registerPricingTools"], ["read", "registerReadTools"],
-];
+const MODULES = sharedModules;
 
 const server = flagFailures(new McpServer({ name: "read", version: "0" }));
-for (const [f, fn] of mods) (await import(`../dist/tools/${f}.js`))[fn](server);
+for (const [file, fn] of MODULES) (await import(`../dist/tools/${file}.js`))[fn](server);
 
 let pass = 0, fail = 0;
 const check = (label, ok, detail) => {
@@ -137,7 +127,7 @@ const json = (t) => JSON.parse(t);
   const before = (await client.listTools()).tools;
   const lean = [before.length, 0, 0];
   const s2 = flagFailures(new McpServer({ name: "lean", version: "0" }));
-  for (const [f, fn] of mods) (await import(`../dist/tools/${f}.js`))[fn](s2);
+  for (const [file, fn] of MODULES) (await import(`../dist/tools/${file}.js`))[fn](s2);
   dropTools(s2, SUPERSEDED_BY_READ);
   const [x, y] = InMemoryTransport.createLinkedPair();
   await s2.connect(x);

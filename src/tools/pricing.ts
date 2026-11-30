@@ -1,15 +1,15 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { actorId, getActorClient, getDb, type Db } from "../supabase.js";
+import type { z } from "zod";
+import { getActorClient, getDb, type Db } from "../supabase.js";
 import {
-  ListPricingSchema,
-  GetPricingItemSchema,
   CreatePricingItemSchema,
   UpdatePricingItemSchema,
   DeletePricingItemSchema,
   PublishPricingSchema,
   GetPublishedPricingSchema,
 } from "../schemas.js";
-import { toCamelCase, handleError } from "../utils.js";
+import { toCamelCase } from "../utils.js";
+import { registerDomain } from "../lib/actions.js";
 
 /**
  * Pricing - the price list the website quotes from.
@@ -18,45 +18,38 @@ import { toCamelCase, handleError } from "../utils.js";
  *
  *  1. **Editing is not publishing.** The rows here are the working list; a
  *     website reads a `pricing_publications` snapshot written by
- *     `publish_pricing()`. So a tool that edits a figure changes nothing a
- *     customer can see until `framestudio_publish_pricing` is called, and the
- *     two must not be confused in a reply to the owner. Every item read back
- *     carries `state`: live, changed, or draft.
+ *     `publish_pricing()`. So an edit changes nothing a customer can see until
+ *     `action: publish` runs, and the two must not be confused in a reply to
+ *     the owner. Every item read back carries `state`: live, changed, or draft.
  *
- *  2. **Publishing needs a real identity.** `publish_pricing()` is a
- *     security-definer function that re-checks `team_can('pricing:publish')`,
- *     which reads `auth.uid()`. With the secret key there is no JWT and no
- *     workspace, so the call fails with "No workspace on this session" — it has
- *     to run as a real person via `getActorClient()`, exactly like the jobs writes.
- *     Reads and item writes use the secret key and pass `workspace_id` /
- *     `user_id` explicitly, the way every other domain here does.
+ *  2. **Publishing needs a real identity.** `publish_pricing()` re-checks
+ *     `team_can('pricing:publish')`, which reads `auth.uid()`, so it runs as the
+ *     signed-in account (`getActorClient`).
  *
  * `pricing_amount_shape` is the real gate on what a price may look like: custom
  * carries no figure, range carries both, everything else carries one. The
  * helpers below reproduce it so the error names the fix rather than quoting a
  * constraint name at the owner.
+ *
+ * Reading is `framestudio_find type=price`; `action: published` answers the
+ * different question "what does the website show right now".
  */
 
-/** `numeric` arrives from PostgREST as a string ("15000.00") to keep precision. */
 function figure(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
   const n = Number(value);
   return Number.isFinite(n) ? n : null;
 }
 
-const UUID_RE =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type Row = Record<string, unknown>;
 type Mode = "fixed" | "from" | "range" | "custom";
 
-async function latestPublishedAt(
-  db: Db
-): Promise<string | null> {
+async function latestPublishedAt(db: Db): Promise<string | null> {
   const { data, error } = await db
     .from("pricing_publications")
     .select("published_at")
-    
     .order("published_at", { ascending: false })
     .limit(1)
     .maybeSingle();
@@ -64,17 +57,11 @@ async function latestPublishedAt(
   return (data?.published_at as string | undefined) ?? null;
 }
 
-/**
- * Live / Needs publish / Draft, derived the way `lib/pricing.js` derives it in
- * the dashboard: `updated_at > published_at` is the whole answer, and an
- * excluded row is a draft whatever its timestamps say.
- */
+/** Live / needs publish / draft, derived the way `lib/pricing.js` does. */
 function stateOf(row: Row, publishedAt: string | null): "live" | "changed" | "draft" {
   if (row.included === false) return "draft";
   if (!publishedAt) return "changed";
-  return Date.parse(String(row.updated_at ?? 0)) > Date.parse(publishedAt)
-    ? "changed"
-    : "live";
+  return Date.parse(String(row.updated_at ?? 0)) > Date.parse(publishedAt) ? "changed" : "live";
 }
 
 function featuresOf(input?: string[] | string): string[] {
@@ -85,44 +72,29 @@ function featuresOf(input?: string[] | string): string[] {
     .slice(0, 16);
 }
 
-/** The shape `pricing_amount_shape` enforces, resolved before the request. */
-function resolveShape(
-  mode: Mode,
-  amount: unknown,
-  amountMax: unknown
-): { amount: number | null; amountMax: number | null } {
+function resolveShape(mode: Mode, amount: unknown, amountMax: unknown): { amount: number | null; amountMax: number | null } {
   if (mode === "custom") return { amount: null, amountMax: null };
-
   const low = figure(amount);
   const high = figure(amountMax);
-
   if (low === null) {
-    throw new Error(
-      `priceMode "${mode}" needs an amount in KES. Pass priceMode "custom" if there is no figure yet.`
-    );
+    throw new Error(`priceMode "${mode}" needs an amount in KES. Pass priceMode "custom" if there is no figure yet.`);
   }
   if (mode === "range") {
-    if (high === null) {
-      throw new Error('priceMode "range" needs amountMax as well as amount.');
-    }
-    if (high < low) {
-      throw new Error("amountMax is lower than amount - the range reads backwards.");
-    }
+    if (high === null) throw new Error('priceMode "range" needs amountMax as well as amount.');
+    if (high < low) throw new Error("amountMax is lower than amount - the range reads backwards.");
     return { amount: low, amountMax: high };
   }
   return { amount: low, amountMax: null };
 }
 
 async function loadItem(db: Db, ref: string): Promise<Row> {
-  const query = db.from("pricing_items").select("*");
+  const base = db.from("pricing_items").select("*");
   const { data, error } = UUID_RE.test(ref)
-    ? await query.eq("id", ref).maybeSingle()
-    : await query.ilike("name", ref).maybeSingle();
+    ? await base.eq("id", ref).maybeSingle()
+    : await base.ilike("name", ref).maybeSingle();
   if (error) throw error;
   if (!data) {
-    throw new Error(
-      `No pricing item matches "${ref}". List them with framestudio_find type=price.`
-    );
+    throw new Error(`No pricing item matches "${ref}". List them with framestudio_find type=price.`);
   }
   return data as Row;
 }
@@ -131,7 +103,6 @@ async function nextSortOrder(db: Db): Promise<number> {
   const { data, error } = await db
     .from("pricing_items")
     .select("sort_order")
-    
     .order("sort_order", { ascending: false })
     .limit(1);
   if (error) throw error;
@@ -149,413 +120,192 @@ function stateNote(row: Row, publishedAt: string | null): string {
 }
 
 export function registerPricingTools(server: McpServer) {
-  server.registerTool(
-    "framestudio_list_pricing",
-    {
-      title: "List Pricing",
-      description: `The price list - what a website build, a bot, a payment integration or maintenance costs - with the live/changed/draft state of every card and when the list was last published. The website reads only the published snapshot, so "changed" means saved but not yet on the site.`,
-      inputSchema: ListPricingSchema,
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
+  registerDomain(server, {
+    name: "framestudio_price",
+    title: "Price",
+    description: `The price list a website build, a bot, a payment integration or maintenance costs. Editing changes the working list only; "publish" writes the snapshot framestudio.co.ke reads. "published" answers what the site shows right now. priceMode decides the figures: custom takes none, range takes both, anything else takes amount only.`,
+    actions: {
+      create: {
+        summary: "Add a price card (saved to the working list, not the site)",
+        schema: CreatePricingItemSchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof CreatePricingItemSchema>;
+          const db = await getDb();
+          const shape = resolveShape(p.priceMode as Mode, p.amount, p.amountMax);
+          const sortOrder = p.sortOrder ?? (await nextSortOrder(db));
+
+          const { data, error } = await db
+            .from("pricing_items")
+            .insert({
+              category: p.category.trim(),
+              name: p.name.trim(),
+              summary: p.summary ?? "",
+              price_mode: p.priceMode,
+              amount: shape.amount,
+              amount_max: shape.amountMax,
+              period: p.period,
+              price_note: p.priceNote ?? "",
+              features: featuresOf(p.features),
+              badge: p.badge ?? "",
+              cta_label: p.ctaLabel?.trim() || "Get started",
+              featured: p.featured ?? false,
+              included: p.included ?? true,
+              sort_order: sortOrder,
+              internal_note: p.internalNote ?? "",
+            })
+            .select("*")
+            .single();
+          if (error) throw error;
+
+          const publishedAt = await latestPublishedAt(db);
+          const row = data as Row;
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Added "${row.name}" to ${row.category}. ${stateNote(row, publishedAt)}\n\n${JSON.stringify(toCamelCase(row), null, 2)}`,
+              },
+            ],
+          };
+        },
       },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        const publishedAt = await latestPublishedAt(db);
 
-        let query = db
-          .from("pricing_items")
-          .select("*")
-          ;
+      update: {
+        summary: "Change one price card (never changes what the site shows)",
+        schema: UpdatePricingItemSchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof UpdatePricingItemSchema>;
+          const db = await getDb();
+          const current = await loadItem(db, p.item);
 
-        if (params.category) query = query.eq("category", params.category);
-        if (params.included !== undefined) query = query.eq("included", params.included);
+          const patch: Record<string, unknown> = {};
+          if (p.category !== undefined) patch.category = p.category.trim();
+          if (p.name !== undefined) patch.name = p.name.trim();
+          if (p.summary !== undefined) patch.summary = p.summary;
+          if (p.period !== undefined) patch.period = p.period;
+          if (p.priceNote !== undefined) patch.price_note = p.priceNote;
+          if (p.features !== undefined) patch.features = featuresOf(p.features);
+          if (p.badge !== undefined) patch.badge = p.badge;
+          if (p.ctaLabel !== undefined) patch.cta_label = p.ctaLabel.trim() || "Get started";
+          if (p.featured !== undefined) patch.featured = p.featured;
+          if (p.included !== undefined) patch.included = p.included;
+          if (p.sortOrder !== undefined) patch.sort_order = p.sortOrder;
+          if (p.internalNote !== undefined) patch.internal_note = p.internalNote;
 
-        if (params.search) {
-          // Commas and brackets are PostgREST `or` syntax, not search text.
-          const needle = params.search.replace(/[(),]/g, " ").trim();
-          if (needle) {
-            query = query.or(
-              `name.ilike.%${needle}%,summary.ilike.%${needle}%,category.ilike.%${needle}%,badge.ilike.%${needle}%`
+          const touchesFigure =
+            p.priceMode !== undefined || p.amount !== undefined || p.amountMax !== undefined;
+          if (touchesFigure) {
+            const mode = (p.priceMode ?? current.price_mode) as Mode;
+            const shape = resolveShape(
+              mode,
+              p.amount !== undefined ? p.amount : current.amount,
+              p.amountMax !== undefined ? p.amountMax : current.amount_max
             );
+            patch.price_mode = mode;
+            patch.amount = shape.amount;
+            patch.amount_max = shape.amountMax;
           }
-        }
 
-        const { data, error } = await query
-          .order("sort_order", { ascending: true })
-          .order("name", { ascending: true });
-        if (error) throw error;
+          if (Object.keys(patch).length === 0) throw new Error("Nothing to change - pass at least one field.");
 
-        const all = ((data ?? []) as Row[]).map((row) => ({
-          ...toCamelCase(row),
-          state: stateOf(row, publishedAt),
-        }));
+          const { data, error } = await db
+            .from("pricing_items")
+            .update(patch)
+            .eq("id", current.id as string)
+            .select("*")
+            .single();
+          if (error) throw error;
 
-        const counts = {
-          total: all.length,
-          live: all.filter((row) => row.state === "live").length,
-          changed: all.filter((row) => row.state === "changed").length,
-          draft: all.filter((row) => row.state === "draft").length,
-        };
-
-        const filtered = params.state
-          ? all.filter((row) => row.state === params.state)
-          : all;
-        const page = filtered.slice(params.offset, params.offset + params.limit);
-
-        const note = publishedAt
-          ? `Website updated ${publishedAt}.`
-          : "Nothing has been published yet - the website has no prices from here.";
-
-        if (!page.length) {
+          const publishedAt = await latestPublishedAt(db);
+          const row = data as Row;
           return {
             content: [
               {
                 type: "text",
-                text: all.length
-                  ? `_No price matches that filter._ ${counts.total} in the list (${counts.live} live, ${counts.changed} not published, ${counts.draft} draft). ${note}`
-                  : `_No prices yet._ Add the first one with framestudio_create_pricing_item. ${note}`,
+                text: `Updated "${row.name}". ${stateNote(row, publishedAt)}\n\n${JSON.stringify(toCamelCase(row), null, 2)}`,
               },
             ],
           };
-        }
+        },
+      },
 
-        return {
-          content: [
-            {
-              type: "text",
-              text: JSON.stringify(
+      delete: {
+        summary: "Remove a price permanently (the published list keeps it until you publish)",
+        schema: DeletePricingItemSchema,
+        run: async (params) => {
+          const p = params as z.infer<typeof DeletePricingItemSchema>;
+          const db = await getDb();
+          const row = await loadItem(db, p.item);
+          const publishedAt = await latestPublishedAt(db);
+
+          const { error } = await db.from("pricing_items").delete().eq("id", row.id as string);
+          if (error) throw error;
+
+          const wasLive = stateOf(row, publishedAt) === "live";
+          return {
+            content: [
+              {
+                type: "text",
+                text: wasLive
+                  ? `Deleted "${row.name}". The website still shows it until the next publish - publish to remove it from the price list.`
+                  : `Deleted "${row.name}". It was never on the website, so nothing changed there.`,
+              },
+            ],
+          };
+        },
+      },
+
+      publish: {
+        summary: "Ship the current list to the website (drafts stay out)",
+        schema: PublishPricingSchema,
+        run: async () => {
+          const ownerDb = await getActorClient();
+          const { data, error } = await ownerDb.rpc("publish_pricing");
+          if (error) throw error;
+
+          const payload = (data ?? {}) as {
+            published_at?: string;
+            categories?: { name: string; items: unknown[] }[];
+          };
+          const categories = payload.categories ?? [];
+          const items = categories.reduce((n, c) => n + (c.items?.length ?? 0), 0);
+
+          const lead = items
+            ? `Published ${items} price${items === 1 ? "" : "s"} across ${categories.length} list${categories.length === 1 ? "" : "s"} (${categories.map((c) => c.name).join(", ")}). framestudio.co.ke now reads this list.`
+            : "Published an EMPTY list. Nothing is in the price list, so the website's pricing section will offer a conversation instead of figures. Set included: true on the cards that should be shown, then publish again.";
+
+          return {
+            content: [
+              {
+                type: "text",
+                text: `${lead}\n\nPublished at ${payload.published_at ?? "unknown"}.\n\n${JSON.stringify(categories, null, 2)}`,
+              },
+            ],
+          };
+        },
+      },
+
+      published: {
+        summary: "What the website shows right now (the last snapshot)",
+        schema: GetPublishedPricingSchema,
+        run: async () => {
+          const db = await getDb();
+          const { data, error } = await db.rpc("get_public_pricing");
+          if (error) throw error;
+
+          if (!data) {
+            return {
+              content: [
                 {
-                  publishedAt,
-                  summary: note,
-                  counts,
-                  showing: page.length,
-                  items: page,
+                  type: "text",
+                  text: "_Nothing published yet._ The website has no prices from here until publish runs.",
                 },
-                null,
-                2
-              ),
-            },
-          ],
-        };
-      } catch (e) {
-        return { content: [{ type: "text", text: handleError(e) }] };
-      }
-    }
-  );
-
-  server.registerTool(
-    "framestudio_get_pricing_item",
-    {
-      title: "Get Pricing Item",
-      description: `One price card in full: figures, period, features, the private note explaining the number, and whether the website currently shows it. Accepts a UUID or the exact name.`,
-      inputSchema: GetPricingItemSchema,
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
+              ],
+            };
+          }
+          return { content: [{ type: "text", text: JSON.stringify(data, null, 2) }] };
+        },
       },
     },
-    async (params) => {
-      try {
-        const db = await getDb();
-        const row = await loadItem(db, params.item);
-        const publishedAt = await latestPublishedAt(db);
-        const item = { ...toCamelCase(row), state: stateOf(row, publishedAt) };
-
-        return {
-          content: [
-            {
-              type: "text",
-              text: `${stateNote(row, publishedAt)}\n\n${JSON.stringify(item, null, 2)}`,
-            },
-          ],
-        };
-      } catch (e) {
-        return { content: [{ type: "text", text: handleError(e) }] };
-      }
-    }
-  );
-
-  server.registerTool(
-    "framestudio_create_pricing_item",
-    {
-      title: "Create Pricing Item",
-      description: `Add a price to the list. Saved as a working row - nothing reaches the website until framestudio_publish_pricing is called. Use priceMode "custom" for a package quoted individually (it takes no figure), "from" for a floor, "range" for a low and a high.`,
-      inputSchema: CreatePricingItemSchema,
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: false,
-        openWorldHint: false,
-      },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        const shape = resolveShape(params.priceMode as Mode, params.amount, params.amountMax);
-        const sortOrder = params.sortOrder ?? (await nextSortOrder(db));
-
-        const { data, error } = await db
-          .from("pricing_items")
-          .insert({
-  
-            // Explicit: the column defaults to auth.uid(), which is NULL behind
-            // the secret key, and the table is `not null`.
-
-            category: params.category.trim(),
-            name: params.name.trim(),
-            summary: params.summary ?? "",
-            price_mode: params.priceMode,
-            amount: shape.amount,
-            amount_max: shape.amountMax,
-            period: params.period,
-            price_note: params.priceNote ?? "",
-            features: featuresOf(params.features),
-            badge: params.badge ?? "",
-            cta_label: params.ctaLabel?.trim() || "Get started",
-            featured: params.featured ?? false,
-            included: params.included ?? true,
-            sort_order: sortOrder,
-            internal_note: params.internalNote ?? "",
-          })
-          .select("*")
-          .single();
-        if (error) throw error;
-
-        const publishedAt = await latestPublishedAt(db);
-        const row = data as Row;
-
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Added "${row.name}" to ${row.category}. ${stateNote(row, publishedAt)}\n\n${JSON.stringify(toCamelCase(row), null, 2)}`,
-            },
-          ],
-        };
-      } catch (e) {
-        return { content: [{ type: "text", text: handleError(e) }] };
-      }
-    }
-  );
-
-  server.registerTool(
-    "framestudio_update_pricing_item",
-    {
-      title: "Update Pricing Item",
-      description: `Change one price card. Only pass what changes. Switching priceMode to "custom" clears the figures; switching to "range" needs both amount and amountMax. Editing never changes what the website shows - publish for that.`,
-      inputSchema: UpdatePricingItemSchema,
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        const current = await loadItem(db, params.item);
-
-        const patch: Record<string, unknown> = {};
-
-        if (params.category !== undefined) patch.category = params.category.trim();
-        if (params.name !== undefined) patch.name = params.name.trim();
-        if (params.summary !== undefined) patch.summary = params.summary;
-        if (params.period !== undefined) patch.period = params.period;
-        if (params.priceNote !== undefined) patch.price_note = params.priceNote;
-        if (params.features !== undefined) patch.features = featuresOf(params.features);
-        if (params.badge !== undefined) patch.badge = params.badge;
-        if (params.ctaLabel !== undefined) {
-          patch.cta_label = params.ctaLabel.trim() || "Get started";
-        }
-        if (params.featured !== undefined) patch.featured = params.featured;
-        if (params.included !== undefined) patch.included = params.included;
-        if (params.sortOrder !== undefined) patch.sort_order = params.sortOrder;
-        if (params.internalNote !== undefined) patch.internal_note = params.internalNote;
-
-        // The figure and the mode move together: `pricing_amount_shape` refuses
-        // a mode whose figures disagree with it, so recompute the pair whenever
-        // either side was touched.
-        const touchesFigure =
-          params.priceMode !== undefined ||
-          params.amount !== undefined ||
-          params.amountMax !== undefined;
-
-        if (touchesFigure) {
-          const mode = (params.priceMode ?? current.price_mode) as Mode;
-          const shape = resolveShape(
-            mode,
-            params.amount !== undefined ? params.amount : current.amount,
-            params.amountMax !== undefined ? params.amountMax : current.amount_max
-          );
-          patch.price_mode = mode;
-          patch.amount = shape.amount;
-          patch.amount_max = shape.amountMax;
-        }
-
-        if (Object.keys(patch).length === 0) {
-          throw new Error("Nothing to change - pass at least one field.");
-        }
-
-        const { data, error } = await db
-          .from("pricing_items")
-          .update(patch)
-          
-          .eq("id", current.id as string)
-          .select("*")
-          .single();
-        if (error) throw error;
-
-        const publishedAt = await latestPublishedAt(db);
-        const row = data as Row;
-
-        return {
-          content: [
-            {
-              type: "text",
-              text: `Updated "${row.name}". ${stateNote(row, publishedAt)}\n\n${JSON.stringify(toCamelCase(row), null, 2)}`,
-            },
-          ],
-        };
-      } catch (e) {
-        return { content: [{ type: "text", text: handleError(e) }] };
-      }
-    }
-  );
-
-  server.registerTool(
-    "framestudio_delete_pricing_item",
-    {
-      title: "Delete Pricing Item",
-      description: `Remove a price permanently. There is no archive column, so this is not reversible. The published snapshot is untouched - the website keeps showing the card until the next publish, which is why deleting a price that is still being offered needs a publish to take effect.`,
-      inputSchema: DeletePricingItemSchema,
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
-    },
-    async (params) => {
-      try {
-        const db = await getDb();
-        const row = await loadItem(db, params.item);
-        const publishedAt = await latestPublishedAt(db);
-
-        const { error } = await db
-          .from("pricing_items")
-          .delete()
-          
-          .eq("id", row.id as string);
-        if (error) throw error;
-
-        const wasLive = stateOf(row, publishedAt) === "live";
-
-        return {
-          content: [
-            {
-              type: "text",
-              text: wasLive
-                ? `Deleted "${row.name}". The website still shows it until the next publish - publish to remove it from the price list.`
-                : `Deleted "${row.name}". It was never on the website, so nothing changed there.`,
-            },
-          ],
-        };
-      } catch (e) {
-        return { content: [{ type: "text", text: handleError(e) }] };
-      }
-    }
-  );
-
-  server.registerTool(
-    "framestudio_publish_pricing",
-    {
-      title: "Publish Pricing",
-      description: `Ship the current list to the website. Writes a snapshot that framestudio.co.ke reads; draft cards (included: false) stay out. This is the only pricing tool whose effect a customer sees, it cannot be undone in place, and publishing again with the previous figures is how you revert. Needs the owner JWT configured (SUPABASE_JWT_SECRET), because the database re-checks who is publishing.`,
-      inputSchema: PublishPricingSchema,
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: true,
-        idempotentHint: false,
-        openWorldHint: true,
-      },
-    },
-    async () => {
-      try {
-        // Must act as the owner: publish_pricing() re-checks team_can(), which
-        // reads auth.uid(). The secret key has no JWT, and no workspace either.
-        const ownerDb = await getActorClient();
-        const { data, error } = await ownerDb.rpc("publish_pricing");
-        if (error) throw error;
-
-        const payload = (data ?? {}) as {
-          published_at?: string;
-          categories?: { name: string; items: unknown[] }[];
-        };
-        const categories = payload.categories ?? [];
-        const items = categories.reduce((n, c) => n + (c.items?.length ?? 0), 0);
-
-        const lead = items
-          ? `Published ${items} price${items === 1 ? "" : "s"} across ${categories.length} list${categories.length === 1 ? "" : "s"} (${categories.map((c) => c.name).join(", ")}). framestudio.co.ke now reads this list.`
-          : "Published an EMPTY list. Nothing is in the price list, so the website's pricing section will offer a conversation instead of figures. Set included: true on the cards that should be shown, then publish again.";
-
-        return {
-          content: [
-            {
-              type: "text",
-              text: `${lead}\n\nPublished at ${payload.published_at ?? "unknown"}.\n\n${JSON.stringify(categories, null, 2)}`,
-            },
-          ],
-        };
-      } catch (e) {
-        return { content: [{ type: "text", text: handleError(e) }] };
-      }
-    }
-  );
-
-  server.registerTool(
-    "framestudio_get_published_pricing",
-    {
-      title: "Get Published Pricing",
-      description: `Exactly what the website shows right now - the last published snapshot, with the figures already formatted the way the site prints them, and the private internal notes stripped out. Use this to answer "what does the site say a website costs" without guessing from the working list.`,
-      inputSchema: GetPublishedPricingSchema,
-      annotations: {
-        readOnlyHint: true,
-        destructiveHint: false,
-        idempotentHint: true,
-        openWorldHint: false,
-      },
-    },
-    async () => {
-      try {
-        const db = await getDb();
-        const { data, error } = await db.rpc("get_public_pricing");
-        if (error) throw error;
-
-        if (!data) {
-          return {
-            content: [
-              {
-                type: "text",
-                text: "_Nothing published yet._ The website has no prices from here until framestudio_publish_pricing is called.",
-              },
-            ],
-          };
-        }
-
-        return {
-          content: [{ type: "text", text: JSON.stringify(data, null, 2) }],
-        };
-      } catch (e) {
-        return { content: [{ type: "text", text: handleError(e) }] };
-      }
-    }
-  );
+  });
 }

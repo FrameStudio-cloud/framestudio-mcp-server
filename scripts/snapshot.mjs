@@ -1,3 +1,4 @@
+import { MODULES as sharedModules } from "./_modules.mjs";
 // Baseline: call every read-only tool that needs no arguments and record what
 // comes back. Run before and after the identity change; any row that appears or
 // disappears is a regression the diff will name.
@@ -7,21 +8,10 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { writeFileSync } from "node:fs";
 import { flagFailures } from "../dist/lib/result.js";
 
-const mods = [
-  ["clients", "registerClientTools"], ["focus", "registerFocusTools"], ["blogs", "registerBlogTools"],
-  ["links", "registerLinkTools"], ["finances", "registerFinanceTools"], ["keel", "registerKeelTools"],
-  ["portfolio", "registerPortfolioTools"], ["notifications", "registerNotificationTools"],
-  ["announcements", "registerAnnouncementTools"], ["keel_docs", "registerKeelDocTools"],
-  ["analytics", "registerAnalyticsTools"], ["search", "registerSearchTools"], ["timers", "registerTimerTools"],
-  ["craftbook", "registerCraftbookTools"], ["diagrams", "registerDiagramTools"],
-  ["keel_ops", "registerKeelOpsTools"], ["agents", "registerAgentTools"],
-  ["keel_content", "registerKeelContentTools"], ["keel_insights", "registerKeelInsightTools"],
-  ["jobs", "registerJobTools"], ["team", "registerTeamTools"], ["studio", "registerStudioTools"],
-  ["pricing", "registerPricingTools"],
-];
+const MODULES = sharedModules;
 
 const server = flagFailures(new McpServer({ name: "snapshot", version: "0" }));
-for (const [f, fn] of mods) (await import(`../dist/tools/${f}.js`))[fn](server);
+for (const [file, fn] of MODULES) (await import(`../dist/tools/${file}.js`))[fn](server);
 const [a, b] = InMemoryTransport.createLinkedPair();
 await server.connect(a);
 const client = new Client({ name: "snapshot", version: "0" });

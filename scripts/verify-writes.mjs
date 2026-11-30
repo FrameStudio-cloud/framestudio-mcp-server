@@ -1,3 +1,4 @@
+import { MODULES as sharedModules } from "./_modules.mjs";
 // Phase 3 verification: every converted write action, exercised against the
 // real database and removed again. Nothing is left behind.
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -6,12 +7,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { createClient } from "@supabase/supabase-js";
 import { flagFailures } from "../dist/lib/result.js";
 
-const mods = [
-  ["jobs", "registerJobTools"], ["clients", "registerClientTools"],
-  ["focus", "registerFocusTools"], ["finances", "registerFinanceTools"], ["read", "registerReadTools"],
-];
+const MODULES = sharedModules;
 const server = flagFailures(new McpServer({ name: "writes", version: "0" }));
-for (const [f, fn] of mods) (await import(`../dist/tools/${f}.js`))[fn](server);
+for (const [file, fn] of MODULES) (await import(`../dist/tools/${file}.js`))[fn](server);
 const [a, b] = InMemoryTransport.createLinkedPair();
 await server.connect(a);
 const client = new Client({ name: "writes", version: "0" });

@@ -1,3 +1,4 @@
+import { MODULES as sharedModules } from "./_modules.mjs";
 // Audit harness: measure exactly what this server sends to a model, and how
 // fast it answers. Run with: node scripts/audit.mjs
 // Imports the built dist so the numbers reflect what a client receives.
@@ -11,35 +12,10 @@ import { SUPERSEDED_BY_READ } from "../dist/lib/superseded.js";
 const t0 = performance.now();
 
 // Same registration order as src/index.ts
-const mods = [
-  ["clients", "registerClientTools"],
-  ["focus", "registerFocusTools"],
-  ["blogs", "registerBlogTools"],
-  ["links", "registerLinkTools"],
-  ["finances", "registerFinanceTools"],
-  ["keel", "registerKeelTools"],
-  ["portfolio", "registerPortfolioTools"],
-  ["notifications", "registerNotificationTools"],
-  ["announcements", "registerAnnouncementTools"],
-  ["keel_docs", "registerKeelDocTools"],
-  ["analytics", "registerAnalyticsTools"],
-  ["search", "registerSearchTools"],
-  ["timers", "registerTimerTools"],
-  ["craftbook", "registerCraftbookTools"],
-  ["diagrams", "registerDiagramTools"],
-  ["keel_ops", "registerKeelOpsTools"],
-  ["agents", "registerAgentTools"],
-  ["keel_content", "registerKeelContentTools"],
-  ["keel_insights", "registerKeelInsightTools"],
-  ["jobs", "registerJobTools"],
-  ["team", "registerTeamTools"],
-  ["studio", "registerStudioTools"],
-  ["pricing", "registerPricingTools"],
-  ["read", "registerReadTools"],
-];
+const MODULES = sharedModules;
 
 const server = flagFailures(new McpServer({ name: "audit", version: "0" }));
-for (const [file, fn] of mods) {
+for (const [file, fn] of MODULES) {
   const mod = await import(`../dist/tools/${file}.js`);
   mod[fn](server);
 }

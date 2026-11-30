@@ -1,3 +1,4 @@
+import { MODULES as sharedModules } from "./_modules.mjs";
 // Latency probe: what a real tool call costs, over the real network.
 // Run with the same env the MCP client passes:
 //   node scripts/latency.mjs
@@ -5,16 +6,10 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 
-const mods = [
-  ["clients", "registerClientTools"], ["finances", "registerFinanceTools"],
-  ["analytics", "registerAnalyticsTools"], ["search", "registerSearchTools"],
-  ["jobs", "registerJobTools"], ["keel", "registerKeelTools"],
-  ["studio", "registerStudioTools"], ["pricing", "registerPricingTools"], ["read", "registerReadTools"],
-  ["team", "registerTeamTools"], ["focus", "registerFocusTools"],
-];
+const MODULES = sharedModules;
 
 const server = new McpServer({ name: "lat", version: "0" });
-for (const [f, fn] of mods) (await import(`../dist/tools/${f}.js`))[fn](server);
+for (const [file, fn] of MODULES) (await import(`../dist/tools/${file}.js`))[fn](server);
 const [a, b] = InMemoryTransport.createLinkedPair();
 await server.connect(a);
 const client = new Client({ name: "lat", version: "0" });
