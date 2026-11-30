@@ -34,7 +34,7 @@ async function loadInvoice(
   if (error) throw error;
   if (!data) {
     throw new Error(
-      `No invoice matches "${ref}" in this workspace. List them with framestudio_list_invoices.`
+      `No invoice matches "${ref}" in this workspace. List them with framestudio_find type=invoice.`
     );
   }
   return data as InvoiceRow;

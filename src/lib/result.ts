@@ -91,10 +91,13 @@ export function budget(result: ToolResult): ToolResult {
  */
 export function flagFailures(server: McpServer): McpServer {
   const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
+  const handles = new Map<string, { remove: () => void }>();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (server as any).__handles = handles;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (server as any).registerTool = (name: string, config: unknown, handler: (...a: any[]) => any) =>
-    register(name, config, async (...args: unknown[]) => {
+  (server as any).registerTool = (name: string, config: unknown, handler: (...a: any[]) => any) => {
+    const handle = register(name, config, async (...args: unknown[]) => {
       let result: ToolResult;
       try {
         result = await handler(...args);
@@ -106,7 +109,29 @@ export function flagFailures(server: McpServer): McpServer {
         return { ...result, isError: true };
       }
       return budget(result);
-    });
+    }) as { remove: () => void };
+    handles.set(name, handle);
+    return handle;
+  };
 
   return server;
+}
+
+/**
+ * Unregister tools by name. Used by the lean surface: the read tools that
+ * `find` / `get` / `today` replace are dropped at startup unless FS_COMPAT=1.
+ */
+export function dropTools(server: McpServer, names: readonly string[]): string[] {
+  const handles = (server as unknown as { __handles?: Map<string, { remove: () => void }> })
+    .__handles;
+  if (!handles) throw new Error("dropTools() needs a server built by flagFailures()");
+  const dropped: string[] = [];
+  for (const name of names) {
+    const handle = handles.get(name);
+    if (!handle) continue;
+    handle.remove();
+    handles.delete(name);
+    dropped.push(name);
+  }
+  return dropped;
 }

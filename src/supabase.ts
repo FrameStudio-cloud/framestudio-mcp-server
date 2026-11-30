@@ -18,6 +18,14 @@ function requireEnv(name: string): string {
 
 export type Db = SupabaseClient;
 
+/**
+ * The dashboard owner's id, for the few tables whose RLS is
+ * `auth.uid() = user_id` — personal records (to-dos, notifications, timers)
+ * that a proxy identity can never satisfy. Workspace-scoped tables must not
+ * use this: they resolve the workspace from the session.
+ */
+export const ownerId: string = AUTH_USER_ID;
+
 let _main: SupabaseClient | null = null;
 let _keel: SupabaseClient | null = null;
 

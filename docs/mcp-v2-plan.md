@@ -453,9 +453,37 @@ Verified: 39/39 read tools return identical rows and error states through the
 bot's session (baseline captured before the change), 11/11 phase-0 checks,
 5/5 actor checks, 15/15 unit+contract tests.
 
-**Still open before Phase 2:** payload size (a 113KB `list_schema_diagrams` is
-still 113KB), no `limit` discipline on older list tools, and the assistant's
-`team.ts effectiveCaps()` still re-implements `team_permissions()` in TypeScript.
+**Phase 2 — read surface. Done 2026-11-30.**
+
+`framestudio_today`, `framestudio_find` and `framestudio_get` replace 24
+per-table read tools; they leave the surface when `FS_COMPAT=0` (which is now
+set in the opencode config). 119 tools / 102KB → 95 tools / 82KB, and a question
+that took five list calls takes one.
+
+- `today` is the one that is felt: money overdue and due soon, jobs awaiting
+  review, jobs sent back, deadlines in the window, expiring shops, unread,
+  running timers — in one call, ~560 bytes.
+- `find` is typed with per-kind filters, and **refuses a filter it cannot honour
+  by name** rather than ignoring it. A uuid column (job client/assignee)
+  resolves a name first and says so when the name is ambiguous.
+- `get` resolves uuid, `JB-0007`, `FS-INV-0007`, slug and exact name, and lists
+  the candidates when a name matches more than one row.
+- Personal tables (focus, notifications, timers, craftbook) are read on the
+  owner's behalf with the service key, because their policy is
+  `auth.uid() = user_id` and the MCP is not that user. `read.ts` joins that
+  allowlist, with the reason written down.
+
+Verified: `scripts/verify-read.mjs` 16/16 — including `find` returning the same
+row ids as the tool it replaces (clients, invoices, focus), the money decoration,
+a refused filter naming the legal ones, and the lean surface dropping exactly the
+24 names with no ghosts. `npm test` grew to 17 (the superseded list is checked
+against the real surface, so a typo cannot leave a tool behind).
+
+**Still open:** 95 tools is not 14. The remaining weight is the write side —
+`studio` alone registers 12 tools, `pricing` 6, `jobs` 8 — which is Phase 3, and
+the token target (<4k) depends on it. `team.ts` still re-implements
+`team_permissions()` in TypeScript.
+
 
 **Phase 0 — stop the bleeding (½ day). Patch v0.2 on the current surface.**
 1. `isError: true` on every catch. 2. route blog/portfolio publishing through

@@ -102,6 +102,39 @@ field: `framestudio_record_invoice_payment` runs the dashboard's own
 `record_invoice_payment()`, which writes the payment row, rolls `amount_paid` up
 and writes the `income` row the revenue charts read.
 
+## The read surface is three tools, not forty
+
+`framestudio_today`, `framestudio_find` and `framestudio_get` answer what the
+per-table `list_*` / `get_*` tools answered, with one schema each instead of
+twenty:
+
+```
+today  -> money overdue/due, jobs waiting on a review, deadlines, expiring
+          shops, unread notifications, running timers. One call, one screen.
+find   -> one kind of record, filtered (type=client|job|invoice|focus|...).
+          Money and long bodies are left out; that is what get is for.
+get    -> one record in full by uuid / JB-0007 / FS-INV-0007 / slug / exact name.
+```
+
+`src/lib/kinds.ts` lists the kinds; `src/tools/read.ts` holds the column
+projections and the filters each kind supports. A filter a kind cannot honour is
+**refused by name** (`client does not filter on priority. Legal filters: stage,
+status.`) rather than silently ignored.
+
+`src/lib/superseded.ts` names the read tools these replace. They are dropped at
+startup when `FS_COMPAT=0`; the default keeps them so an agent that knows the old
+names still works. Flipping the flag is the change that shrinks `tools/list`:
+
+| | tools | payload |
+|---|---|---|
+| default (`FS_COMPAT=1`) | 119 | 102KB |
+| lean (`FS_COMPAT=0`) | 95 | 82KB |
+
+Some tools deliberately survive the cut because `find`/`get` do not do their job:
+`get_job` (the brief plus its thread), `list_team` (role and effective
+capabilities), `list_roles`, `list_studio_links`, `search_all`, and
+`dashboard_summary`.
+
 ## Adding a tool
 
 1. Add the schema to `schemas.ts` — object-level `.strict()` on, sensible

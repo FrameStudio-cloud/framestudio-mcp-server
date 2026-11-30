@@ -26,7 +26,9 @@ import { registerJobTools } from "./tools/jobs.js";
 import { registerTeamTools } from "./tools/team.js";
 import { registerStudioTools } from "./tools/studio.js";
 import { registerPricingTools } from "./tools/pricing.js";
-import { flagFailures } from "./lib/result.js";
+import { registerReadTools } from "./tools/read.js";
+import { dropTools, flagFailures } from "./lib/result.js";
+import { SUPERSEDED_BY_READ } from "./lib/superseded.js";
 
 // Every tool is registered through a server that flags failed results as
 // failures (MCP `isError`). Without it a refused write is reported as success.
@@ -61,6 +63,19 @@ registerJobTools(server);
 registerTeamTools(server);
 registerStudioTools(server);
 registerPricingTools(server);
+registerReadTools(server);
+
+// FS_COMPAT=0 serves the lean surface: the per-table list/get tools that
+// framestudio_find / framestudio_get / framestudio_today replace are dropped
+// before the client ever sees them, which is what shrinks the payload the model
+// is charged for on every turn.
+if (process.env.FS_COMPAT === "0") {
+  const dropped = dropTools(server, SUPERSEDED_BY_READ);
+  console.error(
+    `[framestudio-mcp] lean surface: dropped ${dropped.length} superseded read tools ` +
+      `(set FS_COMPAT=1 to serve them again)`
+  );
+}
 
 // Start via stdio
 async function main() {

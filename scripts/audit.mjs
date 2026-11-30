@@ -5,6 +5,8 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { dropTools, flagFailures } from "../dist/lib/result.js";
+import { SUPERSEDED_BY_READ } from "../dist/lib/superseded.js";
 
 const t0 = performance.now();
 
@@ -33,13 +35,15 @@ const mods = [
   ["team", "registerTeamTools"],
   ["studio", "registerStudioTools"],
   ["pricing", "registerPricingTools"],
+  ["read", "registerReadTools"],
 ];
 
-const server = new McpServer({ name: "audit", version: "0" });
+const server = flagFailures(new McpServer({ name: "audit", version: "0" }));
 for (const [file, fn] of mods) {
   const mod = await import(`../dist/tools/${file}.js`);
   mod[fn](server);
 }
+if (process.env.FS_COMPAT === "0") dropTools(server, SUPERSEDED_BY_READ);
 const tRegistered = performance.now();
 
 const [a, b] = InMemoryTransport.createLinkedPair();

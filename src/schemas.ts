@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FIND_KINDS } from "./lib/kinds.js";
 
 // ── Shared ───────────────────────────────────────────────────────────────────
 
@@ -16,6 +17,66 @@ export const OffsetSchema = z
   .default(0)
   .describe("Results offset for pagination");
 export const IdSchema = z.string().min(1).describe("Record UUID");
+
+// ── Read surface: find / get / today ─────────────────────────────────────────
+
+export const FindSchema = z
+  .object({
+    type: z.enum(FIND_KINDS).describe("What kind of record to list"),
+    search: z
+      .string()
+      .optional()
+      .describe("Free text, matched against that type's title/name fields"),
+    status: z
+      .union([z.string(), z.boolean()])
+      .optional()
+      .describe(
+        "Status filter. For blog/portfolio this is published (true/false); for price, included; for notification, read"
+      ),
+    stage: z.string().optional().describe("Clients only: pipeline stage"),
+    priority: z.string().optional().describe("Jobs or focus: high / medium / low"),
+    client: z.string().optional().describe("Invoice or income: client name (partial)"),
+    assignee: z.string().optional().describe("Jobs: email or name of the assignee"),
+    category: z
+      .string()
+      .optional()
+      .describe("Type-specific: link category, expense category, income service type, asset variant, announcement variant"),
+    project: z.string().optional().describe("Focus: project name (partial)"),
+    kind: z.string().optional().describe("Portfolio or library: project/design, or the library kind"),
+    published: z.boolean().optional().describe("Blog or portfolio publish state"),
+    included: z.boolean().optional().describe("Pricing: included in the published list"),
+    unread: z.boolean().optional().describe("Notifications: unread only"),
+    overdue: z.boolean().optional().describe("Invoice, job or focus: past its date and still open"),
+    unassigned: z.boolean().optional().describe("Jobs: nobody assigned"),
+    includeDrafts: z.boolean().default(false).describe("Jobs: include drafts (invisible to assignees)"),
+    since: z.string().optional().describe("ISO date lower bound"),
+    until: z.string().optional().describe("ISO date upper bound"),
+    limit: LimitSchema,
+    offset: OffsetSchema,
+  })
+  .strict();
+
+export const GetRecordSchema = z
+  .object({
+    type: z.enum(FIND_KINDS).describe("What kind of record this is"),
+    ref: z
+      .string()
+      .min(1)
+      .describe("A uuid, JB-0007, FS-INV-0007, a slug, or an exact name/title"),
+  })
+  .strict();
+
+export const TodaySchema = z
+  .object({
+    days: z
+      .number()
+      .int()
+      .min(1)
+      .max(60)
+      .default(7)
+      .describe("How far ahead the deadline window reaches"),
+  })
+  .strict();
 
 // ── Clients ──────────────────────────────────────────────────────────────────
 

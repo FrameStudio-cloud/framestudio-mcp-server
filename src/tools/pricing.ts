@@ -121,7 +121,7 @@ async function loadItem(db: Db, ref: string): Promise<Row> {
   if (error) throw error;
   if (!data) {
     throw new Error(
-      `No pricing item matches "${ref}". List them with framestudio_list_pricing.`
+      `No pricing item matches "${ref}". List them with framestudio_find type=price.`
     );
   }
   return data as Row;

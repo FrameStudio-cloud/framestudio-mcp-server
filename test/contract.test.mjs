@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { flagFailures, budget } from "../dist/lib/result.js";
+import { flagFailures, budget, dropTools } from "../dist/lib/result.js";
+import { SUPERSEDED_BY_READ } from "../dist/lib/superseded.js";
 
 // ── Build the whole surface, exactly as index.ts does ───────────────────────
 
@@ -21,7 +22,7 @@ const MODULES = [
   ["keel_ops", "registerKeelOpsTools"], ["agents", "registerAgentTools"],
   ["keel_content", "registerKeelContentTools"], ["keel_insights", "registerKeelInsightTools"],
   ["jobs", "registerJobTools"], ["team", "registerTeamTools"], ["studio", "registerStudioTools"],
-  ["pricing", "registerPricingTools"],
+  ["pricing", "registerPricingTools"], ["read", "registerReadTools"],
 ];
 
 const server = flagFailures(new McpServer({ name: "test", version: "0" }));
@@ -61,6 +62,42 @@ test("no tool ships without an input schema", () => {
   }
 });
 
+test("the read surface exists, and every superseded name is real", () => {
+  // A typo in the drop list would silently leave a tool on the surface forever,
+  // which is exactly the kind of thing nobody notices.
+  const names = new Set(tools.map((t) => t.name));
+  for (const required of ["framestudio_find", "framestudio_get", "framestudio_today"]) {
+    assert.ok(names.has(required), `${required} is missing`);
+  }
+  const ghosts = SUPERSEDED_BY_READ.filter((n) => !names.has(n));
+  assert.deepEqual(ghosts, [], `superseded list names tools that do not exist: ${ghosts.join(", ")}`);
+});
+
+test("the lean surface keeps the three read tools and drops the rest", async () => {
+  const lean = flagFailures(new McpServer({ name: "lean", version: "0" }));
+  for (const [file, fn] of MODULES) {
+    (await import(`../dist/tools/${file}.js`))[fn](lean);
+  }
+  const dropped = dropTools(lean, SUPERSEDED_BY_READ);
+  assert.equal(dropped.length, SUPERSEDED_BY_READ.length, "some superseded tools were not registered");
+
+  const [x, y] = InMemoryTransport.createLinkedPair();
+  await lean.connect(x);
+  const c = new Client({ name: "lean", version: "0" });
+  await c.connect(y);
+  const { tools: leanTools } = await c.listTools();
+  const names = new Set(leanTools.map((t) => t.name));
+  for (const keep of ["framestudio_find", "framestudio_get", "framestudio_today", "framestudio_get_job", "framestudio_search_all"]) {
+    assert.ok(names.has(keep), `${keep} must survive the cut`);
+  }
+  assert.ok(!names.has("framestudio_list_clients"), "list_clients should be gone in the lean surface");
+  assert.ok(
+    JSON.stringify({ tools: leanTools }).length < JSON.stringify({ tools }).length,
+    "the lean surface is not smaller than the full one"
+  );
+  await c.close();
+});
+
 // ── Single-source rules that a future edit could quietly break ──────────────
 
 test("only the RLS-bypassing client is allowlisted", () => {
@@ -76,6 +113,7 @@ test("only the RLS-bypassing client is allowlisted", () => {
     "craftbook.ts",
     "focus.ts",
     "finances.ts",
+    "read.ts",
   ]);
   const offenders = [];
   for (const file of readdirSync("src/tools")) {
