@@ -368,6 +368,19 @@ Do **not** re-implement `team_permissions()` in TypeScript — `team.ts` already
 does (`effectiveCaps`), and it will drift from the function it mirrors. With
 per-person tokens you can delete it and ask the database instead.
 
+### Status (2026-11-30)
+
+Provisioned: `mcp-bot@framestudio.co.ke`, status `active`, no temporary-password
+flag, capabilities `["*"]` through the seeded **Owner** role, workspace resolves
+to the owner's. Sign-in path 1 is live in `~/.secrets/fs-mcp-email` +
+`fs-mcp-password` and wired into the opencode MCP environment.
+
+That is broader than this section argues for: `*` includes the deletes, so the
+MCP can remove a client or an invoice. Narrowing it to `jobs:*`,
+`blog:publish`, `portfolio:publish`, `pricing:publish`, `invoices:create`,
+`invoices:update` and `studio:edit` is the follow-up, and it is a `/team` change
+rather than a code change — no tool needs to know.
+
 ### Two rules for teammates
 
 1. **Give people a capability, never a token.** "Benard may publish prices" is
