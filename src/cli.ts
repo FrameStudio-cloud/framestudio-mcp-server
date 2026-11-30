@@ -227,12 +227,12 @@ async function describe(accessToken: string): Promise<void> {
 }
 
 async function login(): Promise<void> {
-  // Browser by default. The password path stays for scripts, and for accounts a
-  // browser cannot help with. `--no-browser` asks for the device flow without
-  // opening anything (SSH, CI, and the end-to-end test).
-  const deviceFlow = process.argv.includes("--browser") || process.argv.includes("--no-browser");
-  const hasPassword = process.argv.some((a) => a.startsWith("--password=")) || !process.stdin.isTTY;
-  if (deviceFlow || !hasPassword) {
+  // Browser by default — the device flow. Password only when asked for, because
+  // "stdin is not a TTY" is true for launchers, editors and CI, and none of those
+  // mean "I want to type a password".
+  const wantsPassword =
+    process.argv.some((a) => a.startsWith("--password=")) || process.argv.includes("--password-stdin");
+  if (!wantsPassword) {
     await loginWithBrowser();
     return;
   }
