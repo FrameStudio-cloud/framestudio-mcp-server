@@ -5,7 +5,8 @@
   "type": "module",
   "main": "dist/index.js",
   "bin": {
-    "framestudio-mcp": "dist/index.js"
+    "framestudio-mcp": "dist/index.js",
+    "fs-mcp": "dist/cli.js"
   },
   "files": [
     "dist"
@@ -19,6 +20,7 @@
     "test": "node --test test/",
     "audit": "node scripts/audit.mjs",
     "verify": "node scripts/verify-phase0.mjs",
+    "login": "node dist/cli.js login",
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
     "prepublishOnly": "npm run build"
   },

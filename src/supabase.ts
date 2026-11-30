@@ -171,6 +171,8 @@ type SessionFile = {
   access_token: string;
   refresh_token?: string;
   expires_at?: number;
+  /** The mcp_connections row this session came from, so revocation can be asked about. */
+  connection_id?: string;
 };
 
 function sessionFilePath(): string | null {
@@ -302,7 +304,38 @@ export async function getActorClient(): Promise<SupabaseClient> {
         expires_at: data.session.expires_at,
       };
       if (path) {
-        writeSessionFile(path, { email: stored.email, ...session });
+        writeSessionFile(path, { email: stored.email, connection_id: stored.connection_id, ...session });
+      }
+    }
+
+    // A refresh token keeps refreshing directly against GoTrue, so "disconnect
+    // this machine" can only mean "our client stops". Ask the dashboard once per
+    // process whether this connection is still approved. A network failure must
+    // not break a working session; an explicit "no" must.
+    if (stored.connection_id) {
+      const origin = (optionalEnv("FS_CONNECT_URL") ?? "https://framestudio.co.ke").replace(/\/$/, "");
+      try {
+        const response = await fetch(`${origin}/api/mcp-connect`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${session.access_token}`,
+          },
+          body: JSON.stringify({ action: "heartbeat", id: stored.connection_id }),
+          signal: AbortSignal.timeout(5000),
+        });
+        if (response.ok) {
+          const { active } = (await response.json()) as { active?: boolean };
+          if (active === false) {
+            throw new Error(
+              `This machine was disconnected from the dashboard (${stored.email ?? "unknown account"}). ` +
+                `Run \`fs-mcp login\` to reconnect.`
+            );
+          }
+        }
+      } catch (error) {
+        if (error instanceof Error && /disconnected from the dashboard/.test(error.message)) throw error;
+        // Offline, or the dashboard is down: keep working with what we have.
       }
     }
 
@@ -323,7 +356,6 @@ export async function getActorClient(): Promise<SupabaseClient> {
       })()
     );
   }
-
   // ── 1. the service/automation account ────────────────────────────────────
   const email = optionalEnv("FS_MCP_EMAIL");
   const password = optionalEnv("FS_MCP_PASSWORD");
