@@ -317,6 +317,24 @@ export const UpdateInvoiceSchema = z
   })
   .strict();
 
+export const RecordInvoicePaymentSchema = z
+  .object({
+    invoice: z.string().min(1).describe("Invoice UUID or its number, e.g. FS-INV-0007"),
+    amount: z.number().positive().describe("Amount received, in KES"),
+    method: z
+      .string()
+      .default("M-Pesa")
+      .describe('How it arrived: "M-Pesa", "Bank", "Cash", "Card", "Paystack"'),
+    reference: z
+      .string()
+      .optional()
+      .describe(
+        "M-Pesa/bank reference. Unique: repeating the same reference is a no-op instead of a second payment"
+      ),
+    paidAt: z.string().optional().describe("ISO date it arrived; defaults to now"),
+  })
+  .strict();
+
 // ── Keel Shops ───────────────────────────────────────────────────────────────
 
 export const ListKeelShopsSchema = z
@@ -334,7 +352,7 @@ export const RenewShopSchema = z
       "Also record a subscription payment (dashboard parity: the UI auto-records on every renew)"
     ),
     amount: z.number().min(0).optional().describe(
-      "Payment amount in KES; defaults to prorated monthly plan price (starter 1000 / beta 500 / pro 2000 / free 0)"
+      "Payment amount in KES; defaults to the prorated monthly plan price (lib/plans.ts, mirrors the dashboard: pro 1000 / beta 500 / starter 0)"
     ),
     method: z.string().default("M-Pesa").describe("Payment method for the recorded payment"),
   })

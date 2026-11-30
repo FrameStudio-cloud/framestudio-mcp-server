@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { getMainClient } from "../supabase.js";
+import { getActorClient, getMainClient } from "../supabase.js";
 import {
   ListBlogsSchema,
   GetBlogSchema,
@@ -71,7 +71,9 @@ export function registerBlogTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        // `enforce_publish_cap()` reads team_can(), which is {} without a JWT, so
+        // a publish has to run as a real person. Writing a draft does not.
+        const db = params.published ? await getActorClient() : getMainClient();
         const slug = params.slug || slugify(params.title);
         const row = toSnakeCase({ ...params, slug });
         const { data, error } = await db.from("blogs").insert(row).select().single();
@@ -91,8 +93,10 @@ export function registerBlogTools(server: McpServer) {
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        // Only the false -> true transition is guarded; editing a post that is
+        // already live does not need an identity.
         const { id, ...rest } = params;
+        const db = rest.published === true ? await getActorClient() : getMainClient();
         const row = toSnakeCase({ ...rest, updatedAt: new Date().toISOString() });
         const { data, error } = await db.from("blogs").update(row).eq("id", id).select().single();
         if (error) throw error;

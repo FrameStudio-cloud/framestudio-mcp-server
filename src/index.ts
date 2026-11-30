@@ -26,11 +26,16 @@ import { registerJobTools } from "./tools/jobs.js";
 import { registerTeamTools } from "./tools/team.js";
 import { registerStudioTools } from "./tools/studio.js";
 import { registerPricingTools } from "./tools/pricing.js";
+import { flagFailures } from "./lib/result.js";
 
-const server = new McpServer({
-  name: "framestudio-mcp-server",
-  version: "1.3.0",
-});
+// Every tool is registered through a server that flags failed results as
+// failures (MCP `isError`). Without it a refused write is reported as success.
+const server = flagFailures(
+  new McpServer({
+    name: "framestudio-mcp-server",
+    version: "1.4.0",
+  })
+);
 
 // Register all tool domains
 registerClientTools(server);

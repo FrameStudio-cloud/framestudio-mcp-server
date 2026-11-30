@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { getMainClient } from "../supabase.js";
+import { getActorClient, getMainClient } from "../supabase.js";
 import {
   ListPortfolioSchema,
   GetPortfolioSchema,
@@ -116,7 +116,9 @@ Use kind: "design" for a single section — a hero, a console, a document — wh
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        // `enforce_publish_cap()` requires portfolio:publish via team_can(),
+        // which is {} without a JWT — so a publish runs as a real person.
+        const db = params.published ? await getActorClient() : getMainClient();
         const slug = params.slug || slugify(params.title);
         const row = toSnakeCase({ ...params, slug });
         const { data, error } = await db
@@ -144,8 +146,9 @@ Use kind: "design" for a single section — a hero, a console, a document — wh
     },
     async (params) => {
       try {
-        const db = getMainClient();
+        // Only the false -> true transition is guarded; editing a live entry is not.
         const { id, ...rest } = params;
+        const db = rest.published === true ? await getActorClient() : getMainClient();
         const row = toSnakeCase({ ...rest, updatedAt: new Date().toISOString() });
         const { data, error } = await db
           .from("portfolio_projects")

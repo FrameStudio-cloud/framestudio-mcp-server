@@ -71,6 +71,37 @@ still strips, even when registered correctly. Both halves are required.
 
 ---
 
+## The other rule that matters
+
+**A failure must be flagged as a failure.** Handlers return
+`{ content: [{ text: "Error: …" }] }` as usual, and `flagFailures()` in
+`src/lib/result.ts` — installed once in `index.ts` — sets `isError: true` on any
+result whose text starts with `Error:`. Without it MCP reports a refused write
+as a successful call, which is how a server with no JWT secret configured looked
+like a working one for weeks.
+
+Do not bypass the wrapper, and do not add a second `registerTool` path.
+
+## Identity: guarded writes act as a real person
+
+`getActorClient()` (`src/supabase.ts`) is the only client a write to a guarded
+table may use. `jobs_guard()`, `enforce_publish_cap()` and `publish_pricing()`
+read `auth.uid()`; with the service credential that is NULL and they refuse —
+correctly. Two ways to become a person, preferred first:
+
+1. `FS_MCP_EMAIL` + `FS_MCP_PASSWORD` — signs in through GoTrue with the anon
+   key, exactly like the dashboard. No shared secret, real attribution.
+2. `SUPABASE_JWT_SECRET` / `SUPABASE_OWNER_JWT` — the previous minted-token path,
+   kept as a fallback because it holds a secret that can mint any user.
+
+With neither, guarded writes refuse with a message naming the fix. That is the
+correct behaviour; do not "fix" it by writing as `service_role`.
+
+`framestudio_update_invoice` refuses `status: paid`. Money is a payment, not a
+field: `framestudio_record_invoice_payment` runs the dashboard's own
+`record_invoice_payment()`, which writes the payment row, rolls `amount_paid` up
+and writes the `income` row the revenue charts read.
+
 ## Adding a tool
 
 1. Add the schema to `schemas.ts` — object-level `.strict()` on, sensible

@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { randomUUID } from "node:crypto";
-import { getMainClient, getOwnerClient } from "../supabase.js";
+import { getActorClient, getMainClient } from "../supabase.js";
 import {
   ListJobsSchema,
   GetJobSchema,
@@ -21,7 +21,7 @@ import { toCamelCase, handleError, AUTH_USER_ID } from "../utils.js";
  *   1. `jobs_guard()` is a TRIGGER, not an RLS policy. A request made with the
  *      secret key still runs it, and it decides permission by calling
  *      auth.uid() - which is NULL without a JWT. So reads use the secret key
- *      and writes use `getOwnerClient()`, which acts as a real user so the
+ *      and writes use `getActorClient()`, which acts as a real person so the
  *      database applies the same rules it applies to the dashboard.
  *   2. Assignment grants no permission. Handing someone a job they cannot
  *      read is the single most common way this goes wrong, so every assign
@@ -238,7 +238,7 @@ export function registerJobTools(server: McpServer) {
     async (params) => {
       try {
         const reader = getMainClient();
-        const db = getOwnerClient(AUTH_USER_ID);
+        const db = await getActorClient();
 
         let assigneeId: string | null = null;
         if (params.assignee) {
@@ -293,7 +293,7 @@ export function registerJobTools(server: McpServer) {
     async (params) => {
       try {
         const reader = getMainClient();
-        const db = getOwnerClient(AUTH_USER_ID);
+        const db = await getActorClient();
         const before = await loadJob(reader, params.job);
 
         const patch: Record<string, unknown> = {};
@@ -348,7 +348,7 @@ export function registerJobTools(server: McpServer) {
     async (params) => {
       try {
         const reader = getMainClient();
-        const db = getOwnerClient(AUTH_USER_ID);
+        const db = await getActorClient();
         const before = await loadJob(reader, params.job);
 
         let assigneeId: string | null = null;
@@ -398,7 +398,7 @@ export function registerJobTools(server: McpServer) {
     async (params) => {
       try {
         const reader = getMainClient();
-        const db = getOwnerClient(AUTH_USER_ID);
+        const db = await getActorClient();
         const before = await loadJob(reader, params.job);
 
         const legal = REVIEW_MOVES[before.status] ?? [];
@@ -462,7 +462,7 @@ export function registerJobTools(server: McpServer) {
     async (params) => {
       try {
         const reader = getMainClient();
-        const db = getOwnerClient(AUTH_USER_ID);
+        const db = await getActorClient();
         const job = await loadJob(reader, params.job);
 
         const { data, error } = await db
@@ -497,7 +497,7 @@ export function registerJobTools(server: McpServer) {
     async (params) => {
       try {
         const reader = getMainClient();
-        const db = getOwnerClient(AUTH_USER_ID);
+        const db = await getActorClient();
         const job = await loadJob(reader, params.job);
         let criteria = normalizeCriteria(job.criteria);
 

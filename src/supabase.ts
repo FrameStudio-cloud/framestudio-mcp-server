@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { AUTH_USER_ID } from "./utils.js";
 
 function requireEnv(name: string): string {
   const val = process.env[name];
@@ -89,7 +90,7 @@ export function getKeelAdminToken(): string {
 // API -> JWT Settings). It is read from, in order: SUPABASE_OWNER_JWT (a ready
 // token), SUPABASE_JWT_SECRET, or ~/.secrets/fs-supabase-jwt-secret.
 
-let _owner: { client: SupabaseClient; exp: number } | null = null;
+let _actor: { client: SupabaseClient; exp: number; who: string } | null = null;
 
 function b64url(input: string): string {
   return Buffer.from(input)
@@ -136,44 +137,118 @@ function signOwnerJwt(secret: string, sub: string, ttlSeconds: number): string {
 
 const OWNER_JWT_TTL = 60 * 60 * 12;
 
+/** `exp` from a token, without verifying it — PostgREST verifies, not us. */
+function jwtExpiry(token: string): number | null {
+  try {
+    const [, payload] = token.split(".");
+    const decoded = JSON.parse(Buffer.from(payload, "base64").toString("utf8"));
+    return typeof decoded.exp === "number" ? decoded.exp : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * A client that acts as the dashboard owner: RLS and triggers see a real
- * user, so guarded tables can be written the same way the UI writes them.
- * Throws with setup instructions when no signing secret is configured.
+ * The client every guarded write must use: a client that *is* a real person, so
+ * RLS policies and triggers (`jobs_guard()`, `enforce_publish_cap()`,
+ * `publish_pricing()`) see an `auth.uid()` and decide as they do for the UI.
+ *
+ * Two ways to become that person, in order of preference:
+ *
+ *  1. **A real session (FS_MCP_EMAIL + FS_MCP_PASSWORD).** Sign in through GoTrue
+ *     with the anon key, exactly as the dashboard does, and send that access
+ *     token. No shared secret is held anywhere, writes are attributed to the
+ *     account that made them, and the token expires like any other session.
+ *
+ *  2. **A minted owner token (SUPABASE_JWT_SECRET / SUPABASE_OWNER_JWT).** The
+ *     previous behaviour, kept so an existing setup keeps working. It requires
+ *     the project's legacy HS256 secret, which can mint *any* user, so it is a
+ *     fallback and not the plan — see docs/mcp-v2-plan.md §5.6.
+ *
+ * With neither configured, this throws a message naming the fix. Silently
+ * writing as `service_role` is not an option: a trigger reads `auth.uid()`, and
+ * NULL means "no permission", not "the owner".
  */
-export function getOwnerClient(ownerUserId: string): SupabaseClient {
-  if (_owner && _owner.exp - 300 > Math.floor(Date.now() / 1000)) {
-    return _owner.client;
+export async function getActorClient(): Promise<SupabaseClient> {
+  const now = Math.floor(Date.now() / 1000);
+  if (_actor && _actor.exp - 120 > now) return _actor.client;
+
+  const url = requireEnv("SUPABASE_URL");
+  const anonKey = requireEnv("SUPABASE_ANON_KEY");
+  const sessionAuth = {
+    autoRefreshToken: false,
+    persistSession: false,
+    detectSessionInUrl: false,
+  } as const;
+
+  const email = optionalEnv("FS_MCP_EMAIL");
+  const password = optionalEnv("FS_MCP_PASSWORD");
+
+  if (email && password) {
+    const auth = createClient(url, anonKey, { auth: sessionAuth });
+    const { data, error } = await auth.auth.signInWithPassword({ email, password });
+    if (error || !data.session) {
+      throw new Error(
+        `Could not sign in as ${email}: ${error?.message ?? "no session returned"}. ` +
+          `Check FS_MCP_EMAIL / FS_MCP_PASSWORD, and that the account still exists (a suspended member keeps the login but loses every capability).`
+      );
+    }
+
+    const token = data.session.access_token;
+    const client = createClient(url, anonKey, {
+      auth: sessionAuth,
+      global: { headers: { Authorization: `Bearer ${token}` } },
+    });
+
+    // Two states make every write fail with an opaque database error, and both
+    // are worth naming once at sign-in instead of once per tool call.
+    const { data: access } = await client.rpc("get_my_access");
+    if (access && typeof access === "object") {
+      const a = access as { status?: string; mustChangePassword?: boolean };
+      if (a.mustChangePassword) {
+        throw new Error(
+          `The MCP account (${email}) is still on its temporary password, so the database ` +
+            `returns no capabilities and refuses every write. Sign in as that account once and set a new password.`
+        );
+      }
+      if (a.status && a.status !== "active") {
+        throw new Error(
+          `The MCP account (${email}) is '${a.status}', so it holds no capabilities. ` +
+            `Reactivate it on /team before writing through the MCP.`
+        );
+      }
+    }
+
+    _actor = {
+      client,
+      exp: data.session.expires_at ?? now + 3600,
+      who: email,
+    };
+    return client;
   }
 
   const readyJwt = optionalEnv("SUPABASE_OWNER_JWT");
   const secret = readJwtSecret();
   const token =
-    readyJwt ?? (secret ? signOwnerJwt(secret, ownerUserId, OWNER_JWT_TTL) : undefined);
+    readyJwt ?? (secret ? signOwnerJwt(secret, AUTH_USER_ID, OWNER_JWT_TTL) : undefined);
 
   if (!token) {
     throw new Error(
-      "This tool writes a guarded table, so it must act as a real user. " +
-        "Add the project's JWT secret (Supabase -> Project Settings -> API -> JWT Settings -> JWT Secret) " +
-        "to ~/.secrets/fs-supabase-jwt-secret, or set SUPABASE_JWT_SECRET / SUPABASE_OWNER_JWT. " +
-        "Reads keep working without it; only the tools that act on your behalf - job writes and publishing prices - need it."
+      "This tool writes a guarded table, so it must act as a real person. " +
+        "Set FS_MCP_EMAIL and FS_MCP_PASSWORD for the account the MCP should act as " +
+        "(invite it on /team, then put both in ~/.secrets and in the opencode MCP config). " +
+        "Reads keep working without them; jobs, publishing and prices do not."
     );
   }
 
-  const exp = (() => {
-    try {
-      const [, payload] = token.split(".");
-      const decoded = JSON.parse(Buffer.from(payload, "base64").toString("utf8"));
-      return typeof decoded.exp === "number" ? decoded.exp : Math.floor(Date.now() / 1000) + 300;
-    } catch {
-      return Math.floor(Date.now() / 1000) + 300;
-    }
-  })();
-
-  const client = createClient(requireEnv("SUPABASE_URL"), token, {
-    auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+  const client = createClient(url, token, {
+    auth: sessionAuth,
     global: { headers: { Authorization: `Bearer ${token}` } },
   });
-  _owner = { client, exp };
+  _actor = {
+    client,
+    exp: jwtExpiry(token) ?? now + 300,
+    who: "owner JWT",
+  };
   return client;
 }

@@ -1,5 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { getMainClient, getOwnerClient } from "../supabase.js";
+import { getActorClient, getMainClient } from "../supabase.js";
 import {
   ListPricingSchema,
   GetPricingItemSchema,
@@ -27,7 +27,7 @@ import { toCamelCase, handleError, AUTH_USER_ID } from "../utils.js";
  *     security-definer function that re-checks `team_can('pricing:publish')`,
  *     which reads `auth.uid()`. With the secret key there is no JWT and no
  *     workspace, so the call fails with "No workspace on this session" — it has
- *     to run as the owner via `getOwnerClient()`, exactly like the jobs writes.
+ *     to run as a real person via `getActorClient()`, exactly like the jobs writes.
  *     Reads and item writes use the secret key and pass `workspace_id` /
  *     `user_id` explicitly, the way every other domain here does.
  *
@@ -491,7 +491,7 @@ export function registerPricingTools(server: McpServer) {
       try {
         // Must act as the owner: publish_pricing() re-checks team_can(), which
         // reads auth.uid(). The secret key has no JWT, and no workspace either.
-        const ownerDb = getOwnerClient(AUTH_USER_ID);
+        const ownerDb = await getActorClient();
         const { data, error } = await ownerDb.rpc("publish_pricing");
         if (error) throw error;
 

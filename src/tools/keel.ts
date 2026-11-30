@@ -7,6 +7,7 @@ import {
   SetShopPlanSchema,
 } from "../schemas.js";
 import { toCamelCase, handleError } from "../utils.js";
+import { monthlyPrice } from "../lib/plans.js";
 
 function keelTimestamp(): string {
   return new Date().toISOString();
@@ -75,8 +76,10 @@ export function registerKeelTools(server: McpServer) {
         });
         let paymentNote = "";
         if (params.recordPayment) {
-          const monthly: Record<string, number> = { free: 0, starter: 1000, beta: 500, pro: 2000 };
-          const amount = params.amount ?? Math.round(((monthly[shopPlan] ?? 0) / 30) * params.days);
+          // One source of truth: lib/plans.ts mirrors the dashboard's
+          // PLAN_MONTHLY_PRICES. The old local copy said pro = 2000 while the
+          // dashboard said 1000, so a renewal recorded from here overcharged.
+          const amount = params.amount ?? Math.round((monthlyPrice(shopPlan) / 30) * params.days);
           if (amount > 0) {
             const months = Math.max(1, Math.round(params.days / 30));
             const { error: payErr } = await db.rpc("admin_record_subscription_payment", {

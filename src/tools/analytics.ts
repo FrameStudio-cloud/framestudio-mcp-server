@@ -11,7 +11,7 @@ export function registerAnalyticsTools(server: McpServer) {
     {
       title: "Dashboard Summary",
       description:
-        "One-call business snapshot: totalRevenue, totalOutstanding (derived from invoices; partial = amount minus client's recorded income, floored at 0), counts (clients/invoices/tasks/shops/links), outstandingInvoices[], best/worst month. Mirrors the dashboard's allTimeStats + money-truth helpers.",
+        "One-call business snapshot: totalRevenue (income), totalPaid (invoice amount_paid), totalOutstanding (derived from invoices: amount - amount_paid, floored at 0), counts (clients/invoices/tasks/links), outstandingInvoices[], best/worst month. Mirrors the dashboard's allTimeStats + money-truth helpers.",
       inputSchema: DashboardSummarySchema,
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -20,7 +20,7 @@ export function registerAnalyticsTools(server: McpServer) {
         const db = getMainClient();
         const [incomeRes, invoiceRes, clientRes, focusRes, linkRes] = await Promise.all([
           db.from("income").select("amount,date,client_name,service_type").eq("user_id", AUTH_USER_ID),
-          db.from("invoices").select("id,client_name,amount,status,issued,due").eq("user_id", AUTH_USER_ID),
+          db.from("invoices").select("id,client_name,amount,amount_paid,status,issued,due").eq("user_id", AUTH_USER_ID),
           db.from("clients").select("id").eq("user_id", AUTH_USER_ID),
           db.from("focus_items").select("id,status").eq("user_id", AUTH_USER_ID),
           db.from("links").select("id").eq("user_id", AUTH_USER_ID),
@@ -33,19 +33,35 @@ export function registerAnalyticsTools(server: McpServer) {
 
         const totalRevenue = income.reduce((s: number, i: { amount?: number }) => s + (Number(i.amount) || 0), 0);
 
-        const outstandingInvoices = (invoices as Array<{ status: string; amount: number; clientName: string }>)
+        const outstandingInvoices = (invoices as Array<{
+          status: string;
+          amount: number;
+          amountPaid: number | null;
+          clientName: string;
+        }>)
           .filter((inv) => OUTSTANDING_STATUSES.includes(inv.status))
           .map((inv) => {
-            let outstanding = Number(inv.amount) || 0;
-            if (inv.status === "partial") {
-              const paid = income
-                .filter((i: { clientName?: string }) => i.clientName === inv.clientName)
-                .reduce((s: number, i: { amount?: number }) => s + (Number(i.amount) || 0), 0);
-              outstanding = Math.max(outstanding - paid, 0);
-            }
-            return { ...inv, outstanding };
+            const amount = Number(inv.amount) || 0;
+            // amount_paid is the truth once a payment was recorded: the payments
+            // table rolls up into it. The client-income heuristic is only a
+            // fallback for rows that predate the payments table, which is what
+            // the dashboard's lib/utils.js does too.
+            const recorded = Number(inv.amountPaid) || 0;
+            const paid =
+              recorded > 0
+                ? recorded
+                : inv.status === "partial"
+                  ? income
+                      .filter((i: { clientName?: string }) => i.clientName === inv.clientName)
+                      .reduce((s: number, i: { amount?: number }) => s + (Number(i.amount) || 0), 0)
+                  : 0;
+            return { ...inv, outstanding: Math.max(amount - paid, 0) };
           });
         const totalOutstanding = outstandingInvoices.reduce((s, inv) => s + inv.outstanding, 0);
+        const totalPaid = (invoices as Array<{ amountPaid: number | null }>).reduce(
+          (s, inv) => s + (Number(inv.amountPaid) || 0),
+          0
+        );
 
         const byMonth: Record<string, number> = {};
         income.forEach((i: { date?: string; amount?: number }) => {
@@ -59,6 +75,7 @@ export function registerAnalyticsTools(server: McpServer) {
         const tasks = (focusRes.data || []) as Array<{ status: string }>;
         const summary = {
           totalRevenue,
+          totalPaid,
           totalOutstanding,
           totalClients: (clientRes.data || []).length,
           totalInvoices: (invoiceRes.data || []).length,
