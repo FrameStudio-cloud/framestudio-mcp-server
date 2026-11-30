@@ -15,6 +15,12 @@ pnpm start    # node dist/index.js
 
 Registered in `~/.config/opencode/opencode.json` under `mcp.servers.framestudio`.
 
+> **Agent-facing guide:** `skills/framestudio-mcp/SKILL.md` — which tool to reach
+> for, the rules the database enforces, and what the surface deliberately cannot
+> do. The same file is installed at `~/.config/opencode/skills/framestudio-mcp/`
+> so opencode loads it automatically; keep the two in step when the surface
+> changes.
+
 ---
 
 ## Layout
