@@ -15,11 +15,12 @@
  * writes the same file and is the upgrade — the file format will not change.
  */
 import { createClient } from "@supabase/supabase-js";
-import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir, hostname } from "node:os";
 import { spawn } from "node:child_process";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
+import { ENV_SECRET_FILES, resolveEnv } from "./env.js";
 
 const SESSION_FILE =
   process.env.FS_MCP_SESSION_FILE ?? join(homedir(), ".secrets", "framestudio-mcp.json");
@@ -154,11 +155,12 @@ async function loginWithBrowser(): Promise<void> {
 }
 
 function env(name: string): string {
-  const value = process.env[name];
+  const value = resolveEnv(name);
   if (!value) {
     console.error(
-      `Missing ${name}. The CLI needs the same two values the MCP server uses:\n` +
-        `  SUPABASE_URL and SUPABASE_ANON_KEY (see the MCP entry in ~/.config/opencode/opencode.json).`
+      `Missing ${name}. Set it in the environment, or save it to the machine's secret file:\n` +
+        `  ${ENV_SECRET_FILES[name] ?? "~/.secrets"}\n` +
+        `(opencode.json reads the same file for the MCP server.)`
     );
     process.exit(1);
   }
@@ -204,6 +206,9 @@ function readEmail(): string {
 }
 
 function writeSession(session: SavedSession): void {
+  // A fresh machine may not have ~/.secrets yet; writing the file is not the
+  // moment to discover that.
+  mkdirSync(dirname(SESSION_FILE), { recursive: true });
   writeFileSync(SESSION_FILE, JSON.stringify(session, null, 2), { mode: 0o600 });
 }
 
