@@ -313,7 +313,7 @@ export async function getActorClient(): Promise<SupabaseClient> {
     // process whether this connection is still approved. A network failure must
     // not break a working session; an explicit "no" must.
     if (stored.connection_id) {
-      const origin = (optionalEnv("FS_CONNECT_URL") ?? "https://framestudio.co.ke").replace(/\/$/, "");
+      const origin = (optionalEnv("FS_CONNECT_URL") ?? "https://framestudio-dashboard.vercel.app").replace(/\/$/, "");
       try {
         const response = await fetch(`${origin}/api/mcp-connect`, {
           method: "POST",

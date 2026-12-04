@@ -24,8 +24,15 @@ import { createInterface } from "node:readline";
 const SESSION_FILE =
   process.env.FS_MCP_SESSION_FILE ?? join(homedir(), ".secrets", "framestudio-mcp.json");
 
-/** Where the dashboard lives. The connect endpoints are /api/mcp-connect there. */
-const CONNECT_URL = (process.env.FS_CONNECT_URL ?? "https://framestudio.co.ke").replace(/\/$/, "");
+/**
+ * Where the dashboard lives. The connect endpoints are /api/mcp-connect there.
+ *
+ * ⚠️ NOT `framestudio.co.ke`: that is the marketing site, and its catch-all
+ * rewrite answers every path with index.html — a POST to `/api/mcp-connect`
+ * there returns 405, which looks like a broken endpoint. The dashboard is its
+ * own deployment. Override with FS_CONNECT_URL if the domain changes.
+ */
+const CONNECT_URL = (process.env.FS_CONNECT_URL ?? "https://framestudio-dashboard.vercel.app").replace(/\/$/, "");
 
 const auth = (url: string) => ({
   autoRefreshToken: false,
@@ -84,6 +91,11 @@ async function loginWithBrowser(): Promise<void> {
   if (!startRes.ok || !start.deviceCode) {
     console.error(`\nCould not start the login: ${start.error ?? startRes.status}`);
     console.error(`(checked ${CONNECT_URL}/api/mcp-connect)`);
+    if (startRes.status === 405) {
+      console.error(
+        "That address is not the dashboard (it answered 405). Set FS_CONNECT_URL to the dashboard deployment, e.g. https://framestudio-dashboard.vercel.app"
+      );
+    }
     process.exit(1);
   }
 
