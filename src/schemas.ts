@@ -790,12 +790,30 @@ export const UpsertDiagramSchema = z
   .object({
     diagramId: z.string().min(1).describe("Natural key — creates or overwrites"),
     name: z.string().min(1).max(200),
-    description: z.string().default(""),
-    diagramType: z.string().default("flow"),
-    tables: z.array(z.any()).default([]),
-    relationships: z.array(z.any()).default([]),
-    zoom: z.number().default(0.75),
+    description: z
+      .string()
+      .optional()
+      .describe("Short summary. Omit when updating to keep the stored one."),
+    diagramType: z
+      .enum(["architecture", "flow", "database"])
+      .optional()
+      .describe("Defaults to architecture on create; omit when updating to keep the stored type."),
+    tables: z
+      .array(z.any())
+      .optional()
+      .describe("Components. Each is { id, type, label, technology?, description?, notes?, x, y, width }."),
+    relationships: z
+      .array(z.any())
+      .optional()
+      .describe("Connections. Each is { id, fromTable, toTable, label?, protocol?, description?, dash? }."),
+    zoom: z.number().optional().describe("Canvas zoom, 0.15–2.5. Omit to keep the stored value."),
     projectRef: z.string().optional().nullable(),
+    notes: z
+      .string()
+      .max(50000)
+      .optional()
+      .describe("Markdown system document: purpose, request flow, decisions, failure paths."),
+    tags: z.array(z.string()).optional().describe("Up to 12 short tags, e.g. auth, production."),
   })
   .strict();
 
