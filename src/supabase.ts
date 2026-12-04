@@ -4,6 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { AUTH_USER_ID } from "./utils.js";
+import { DEFAULT_PROJECT_VALUES } from "./env.js";
 
 const SESSION_CONFIG_FIELDS: Record<string, string> = {
   SUPABASE_URL: "supabase_url",
@@ -49,7 +50,7 @@ function sessionConfig(name: string): string | undefined {
 }
 
 function requireEnv(name: string): string {
-  const val = process.env[name] ?? sessionConfig(name);
+  const val = process.env[name] ?? sessionConfig(name) ?? DEFAULT_PROJECT_VALUES[name];
   if (!val) {
     throw new Error(
       `Missing ${name}. Run \`fs-mcp login\` to fetch it with the session, ` +

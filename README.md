@@ -102,10 +102,13 @@ different deployment and answers its paths with index.html).
 project URL and the **publishable** (anon) key — both already public in the
 dashboard bundle — and `fs-mcp login` stores them in
 `~/.secrets/framestudio-mcp.json` beside the session. The MCP server reads them
-from there when its environment does not have them. **The service key is not
-part of this path:** a person's session is enough, because `getDb()` uses the
-actor client whenever a session exists, and a guarded write needs that person
-anyway. Keep the service key on owner/deployment machines only.
+from there when its environment does not have them. The package also ships the
+current publishable values as a last resort, so a login works even when the
+dashboard deployment is behind; the endpoint and any local file override them,
+which is what makes key rotation a deploy rather than a release. **The service
+key is not part of this path:** a person's session is enough, because `getDb()`
+uses the actor client whenever a session exists, and a guarded write needs that
+person anyway. Keep the service key on owner/deployment machines only.
 
 A linked CLI always runs `dist/`, so rebuild (`pnpm build`) after editing
 TypeScript. `prepare` already builds on install.
