@@ -5,12 +5,55 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { AUTH_USER_ID } from "./utils.js";
 
+const SESSION_CONFIG_FIELDS: Record<string, string> = {
+  SUPABASE_URL: "supabase_url",
+  SUPABASE_ANON_KEY: "supabase_anon_key",
+  KEEL_SUPABASE_URL: "keel_supabase_url",
+  KEEL_SUPABASE_ANON_KEY: "keel_supabase_anon_key",
+};
+
+/**
+ * The project value a session file carries for `name`, or undefined.
+ *
+ * Pure and exported so the contract can be tested without a file: this map must
+ * never contain a secret key name. The service key is an owner/deployment
+ * secret and has no business in a person's session.
+ */
+export function projectValueFromSession(
+  file: Record<string, unknown> | null | undefined,
+  name: string
+): string | undefined {
+  const field = SESSION_CONFIG_FIELDS[name];
+  if (!field || !file) return undefined;
+  const value = file[field];
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return trimmed || undefined;
+}
+
+/**
+ * A project value stored beside the session by `fs-mcp login`.
+ *
+ * ⚠️ A NEW MACHINE HAS NO ENV VARS. The login fetches these publishable values
+ * from the dashboard (they are in its browser bundle anyway) and writes them
+ * here, so the server can start with no files to copy. The service key is never
+ * stored this way.
+ */
+function sessionConfig(name: string): string | undefined {
+  const path = sessionFilePath();
+  if (!path) return undefined;
+  return projectValueFromSession(
+    readSessionFile(path) as Record<string, unknown> | null,
+    name
+  );
+}
+
 function requireEnv(name: string): string {
-  const val = process.env[name];
+  const val = process.env[name] ?? sessionConfig(name);
   if (!val) {
     throw new Error(
-      `Missing required environment variable: ${name}. ` +
-      `Set it in your opencode MCP config under "environment".`
+      `Missing ${name}. Run \`fs-mcp login\` to fetch it with the session, ` +
+      `or set it in the MCP config under "environment".`
     );
   }
   return val;
@@ -46,15 +89,15 @@ export function getMainClient(): SupabaseClient {
     // Never expose this key to the browser — stdio server-side only.
     const secretKey = optionalEnv("SUPABASE_SECRET_KEY") ?? optionalEnv("SUPABASE_SERVICE_ROLE_KEY");
     if (!secretKey) {
-      console.error(
-        "[framestudio-mcp] Neither SUPABASE_SECRET_KEY nor SUPABASE_SERVICE_ROLE_KEY is set — falling back to anon key. " +
-        "Reads on user-owned tables will return nothing and writes will fail RLS."
+      // A person's session is the normal path (getDb prefers it). Reaching this
+      // with neither is a misconfigured machine, and a silent anon client would
+      // return empty reads that look like "no data" forever.
+      throw new Error(
+        "[framestudio-mcp] No service key and no signed-in session. Run `fs-mcp login`, " +
+        "or set SUPABASE_SECRET_KEY for a shared service account."
       );
     }
-    _main = createClient(
-      requireEnv("SUPABASE_URL"),
-      secretKey ?? requireEnv("SUPABASE_ANON_KEY")
-    );
+    _main = createClient(requireEnv("SUPABASE_URL"), secretKey);
   }
   return _main;
 }
@@ -173,6 +216,11 @@ type SessionFile = {
   expires_at?: number;
   /** The mcp_connections row this session came from, so revocation can be asked about. */
   connection_id?: string;
+  /** Publishable project values fetched by the login. Never the service key. */
+  supabase_url?: string;
+  supabase_anon_key?: string;
+  keel_supabase_url?: string;
+  keel_supabase_anon_key?: string;
 };
 
 function sessionFilePath(): string | null {
@@ -304,7 +352,9 @@ export async function getActorClient(): Promise<SupabaseClient> {
         expires_at: data.session.expires_at,
       };
       if (path) {
-        writeSessionFile(path, { email: stored.email, connection_id: stored.connection_id, ...session });
+        // ⚠️ Spread the stored file: the publishable project values and the
+        // connection id are part of it, and a token refresh is not a re-login.
+        writeSessionFile(path, { ...stored, ...session });
       }
     }
 

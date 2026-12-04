@@ -60,6 +60,15 @@ type SavedSession = {
   expires_at?: number;
   /** Which authorisation this session belongs to, so the server can heartbeat it. */
   connection_id?: string;
+  /**
+   * Publishable project values returned by the connect endpoint, stored beside
+   * the session so a fresh machine needs no env vars or key files. Never the
+   * service key.
+   */
+  supabase_url?: string;
+  supabase_anon_key?: string;
+  keel_supabase_url?: string;
+  keel_supabase_anon_key?: string;
 };
 
 /** Shape of what /api/mcp-connect returns. */
@@ -68,6 +77,10 @@ type StartResponse = {
   userCode?: string;
   verifyUrl?: string;
   connectionId?: string;
+  supabaseUrl?: string;
+  supabaseAnonKey?: string;
+  keelSupabaseUrl?: string;
+  keelSupabaseAnonKey?: string;
   error?: string;
 };
 type PollResponse = {
@@ -127,8 +140,16 @@ async function loginWithBrowser(): Promise<void> {
 
     // The handoff is a one-time token for the person who approved. Exchange it
     // for a real session: this is what makes `auth.uid()` them.
-    const { data, error } = await createClient(env("SUPABASE_URL"), env("SUPABASE_ANON_KEY"), {
-      auth: auth(env("SUPABASE_URL")),
+    //
+    // ⚠️ THE PROJECT VALUES COME FROM THE ENDPOINT. They are publishable (the
+    // dashboard ships them in its own bundle), so a fresh machine can log in
+    // with nothing copied over. Older servers that omit them fall back to the
+    // machine's files.
+    const supabaseUrl = start.supabaseUrl ?? env("SUPABASE_URL");
+    const supabaseAnonKey = start.supabaseAnonKey ?? env("SUPABASE_ANON_KEY");
+
+    const { data, error } = await createClient(supabaseUrl, supabaseAnonKey, {
+      auth: auth(supabaseUrl),
     }).auth.verifyOtp({ token_hash: poll.handoff, type: "magiclink" });
 
     if (error || !data.session) {
@@ -142,10 +163,18 @@ async function loginWithBrowser(): Promise<void> {
       refresh_token: data.session.refresh_token,
       expires_at: data.session.expires_at,
       connection_id: poll.connectionId,
+      supabase_url: supabaseUrl,
+      supabase_anon_key: supabaseAnonKey,
+      ...(start.keelSupabaseUrl && start.keelSupabaseAnonKey
+        ? {
+            keel_supabase_url: start.keelSupabaseUrl,
+            keel_supabase_anon_key: start.keelSupabaseAnonKey,
+          }
+        : {}),
     });
 
     console.log(`\nConnected. Session saved to ${SESSION_FILE}`);
-    await describe(data.session.access_token);
+    await describe(data.session.access_token, { url: supabaseUrl, anonKey: supabaseAnonKey });
     console.log("\nThe MCP server now acts as you. Restart opencode to pick it up.");
     return;
   }
@@ -222,9 +251,14 @@ function readSession(): SavedSession | null {
   }
 }
 
-async function describe(accessToken: string): Promise<void> {
-  const client = createClient(env("SUPABASE_URL"), env("SUPABASE_ANON_KEY"), {
-    auth: auth(env("SUPABASE_URL")),
+async function describe(
+  accessToken: string,
+  config?: { url: string; anonKey: string }
+): Promise<void> {
+  const url = config?.url ?? env("SUPABASE_URL");
+  const anonKey = config?.anonKey ?? env("SUPABASE_ANON_KEY");
+  const client = createClient(url, anonKey, {
+    auth: auth(url),
     global: { headers: { Authorization: `Bearer ${accessToken}` } },
   });
   const { data: access, error } = await client.rpc("get_my_access");
@@ -258,7 +292,8 @@ async function login(): Promise<void> {
   const password = await readPassword();
 
   const url = env("SUPABASE_URL");
-  const client = createClient(url, env("SUPABASE_ANON_KEY"), { auth: auth(url) });
+  const anonKey = env("SUPABASE_ANON_KEY");
+  const client = createClient(url, anonKey, { auth: auth(url) });
   const { data, error } = await client.auth.signInWithPassword({ email, password });
   if (error || !data.session) {
     console.error(`\nSign-in failed: ${error?.message ?? "no session returned"}`);
@@ -286,10 +321,12 @@ async function login(): Promise<void> {
     access_token: data.session.access_token,
     refresh_token: data.session.refresh_token,
     expires_at: data.session.expires_at,
+    supabase_url: url,
+    supabase_anon_key: anonKey,
   });
 
   console.log(`\nConnected. Session saved to ${SESSION_FILE}`);
-  await describe(data.session.access_token);
+  await describe(data.session.access_token, { url, anonKey });
   console.log("\nThe MCP server now acts as you, not as the shared bot. Restart opencode to pick it up.");
 }
 
@@ -304,9 +341,10 @@ async function status(): Promise<void> {
   let token = saved.access_token;
   const now = Math.floor(Date.now() / 1000);
   const stale = !saved.expires_at || saved.expires_at - 60 < now;
+  const url = saved.supabase_url ?? env("SUPABASE_URL");
+  const anonKey = saved.supabase_anon_key ?? env("SUPABASE_ANON_KEY");
   if (stale && saved.refresh_token) {
-    const url = env("SUPABASE_URL");
-    const { data, error } = await createClient(url, env("SUPABASE_ANON_KEY"), { auth: auth(url) }).auth.refreshSession({
+    const { data, error } = await createClient(url, anonKey, { auth: auth(url) }).auth.refreshSession({
       refresh_token: saved.refresh_token,
     });
     if (error || !data.session) {
@@ -314,8 +352,10 @@ async function status(): Promise<void> {
       return;
     }
     token = data.session.access_token;
+    // ⚠️ Spread the saved session: the publishable project values and the
+    // connection id live in this file too, and a refresh is not a re-login.
     writeSession({
-      email: saved.email,
+      ...saved,
       access_token: data.session.access_token,
       refresh_token: data.session.refresh_token,
       expires_at: data.session.expires_at,
@@ -324,7 +364,7 @@ async function status(): Promise<void> {
 
   console.log(`Session file : ${SESSION_FILE}`);
   console.log(`Expires      : ${saved.expires_at ? new Date(saved.expires_at * 1000).toISOString() : "unknown"}${stale ? " (refreshed just now)" : ""}`);
-  await describe(token);
+  await describe(token, { url, anonKey });
 }
 
 async function logout(): Promise<void> {
