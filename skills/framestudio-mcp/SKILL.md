@@ -30,10 +30,15 @@ in as Lewis and the MCP is Lewis (`*`); approve as a developer and it is that
 developer, with their 28 capabilities. That is why handing someone the tool is
 safe: they get their own access, never yours.
 
+**There is nothing to copy onto a new machine.** `fs-mcp login` fetches the
+project URL and the publishable key from the dashboard and stores them with the
+session; the server reads them from there. The service key is owner-only and a
+person's machine does not need it.
+
 Prerequisites, each of which fails with a message that names itself: the account
 must be in the workspace, `active`, and on a **permanent** password. The server
-must know where the dashboard lives (`FS_CONNECT_URL`; the endpoints are
-`/api/mcp-connect`).
+must know where the dashboard lives (`FS_CONNECT_URL`, default
+`https://framestudio-dashboard.vercel.app`; the endpoints are `/api/mcp-connect`).
 
 If `fs-mcp` is not a command, the package is not installed:
 

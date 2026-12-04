@@ -94,7 +94,18 @@ fs-mcp logout                 # forget it here and revoke the connection
 **The browser decides the identity** — approve while signed in as yourself and
 the MCP is you; approve as a teammate and it is them, capped by their role. The
 handoff is a one-time token for that person: nothing is emailed and no password
-reaches the terminal. `FS_CONNECT_URL` says where the dashboard lives.
+reaches the terminal. `FS_CONNECT_URL` says where the dashboard lives; it
+defaults to `https://framestudio-dashboard.vercel.app` (the marketing site is a
+different deployment and answers its paths with index.html).
+
+**On a new machine there is nothing to copy.** The connect endpoint returns the
+project URL and the **publishable** (anon) key — both already public in the
+dashboard bundle — and `fs-mcp login` stores them in
+`~/.secrets/framestudio-mcp.json` beside the session. The MCP server reads them
+from there when its environment does not have them. **The service key is not
+part of this path:** a person's session is enough, because `getDb()` uses the
+actor client whenever a session exists, and a guarded write needs that person
+anyway. Keep the service key on owner/deployment machines only.
 
 A linked CLI always runs `dist/`, so rebuild (`pnpm build`) after editing
 TypeScript. `prepare` already builds on install.
